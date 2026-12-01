@@ -8,7 +8,7 @@ import { useBot } from "@/components/shell";
 import { Badge, Button, Card, Empty, ErrorNote, inputCls, Loading, Page, PageHeader, Tabs } from "@/components/ui";
 import { ago, cn } from "@/lib/utils";
 
-type Summary = { status: Record<SnState, number>; flags: [string, number][] };
+type Summary = { full: boolean; status: Record<SnState, number>; flags: [string, number][] };
 const STATES: SnState[] = ["published", "review", "draft", "pending_retirement", "retired"];
 
 export default function SnKbPage() {
@@ -20,7 +20,7 @@ export default function SnKbPage() {
   const [limit, setLimit] = useState(50);
   const cats = useApi<{ categories: SnCategory[] }>(`/api/chatbots/${bot}/servicenow/categories`);
   const sum = useApi<Summary>(`/api/chatbots/${bot}/servicenow/review-summary`);
-  const versions = useApi<SnVersion[]>(`/api/chatbots/${bot}/servicenow/versions`);
+  const versions = useApi<SnVersion[]>(sum.data?.full ? `/api/chatbots/${bot}/servicenow/versions` : null);
   const qs = new URLSearchParams({ status: state, limit: String(limit), ...(cat ? { category: String(cat), sub: "true" } : {}), ...(flag ? { flag } : {}), ...(q.trim() ? { q: q.trim() } : {}) });
   const list = useApi<{ total: number; articles: SnArticle[] }>(`/api/chatbots/${bot}/servicenow/articles?${qs}`);
   const reset = () => setLimit(50);
@@ -41,7 +41,7 @@ export default function SnKbPage() {
           <option value="">Flags: Any</option>
           {sum.data?.flags.map(([f, n]) => <option key={f} value={f}>{f} ({n})</option>)}
         </select>
-        <details className="relative">
+        {sum.data?.full && <details className="relative">
           <summary aria-label="More" className="flex h-9 cursor-pointer list-none items-center rounded-[10px] border border-line bg-white px-2.5 hover:bg-subtle"><MoreHorizontal className="size-4" /></summary>
           <div className="absolute right-0 z-30 mt-1 w-64 rounded-xl border border-line bg-white p-1 text-[13px] shadow-lg">
             {versions.data?.length ? (
@@ -53,7 +53,7 @@ export default function SnKbPage() {
             <a href={`${exp("json")}&scope=everything`} title="Every article right now, labelled Draft, In review, Published, not released yet, Released in vN, Pending retirement or Retired" className="block rounded-lg px-2.5 py-1.5 hover:bg-neutral-100">Download everything right now (JSON)</a>
             <Link href={`/${bot}/servicenow/publish`} className="block rounded-lg px-2.5 py-1.5 hover:bg-neutral-100">Past releases</Link>
           </div>
-        </details>
+        </details>}
       </div>
 
       <Tabs className="mb-5" value={state} onChange={(v) => { setState(v); reset(); }}

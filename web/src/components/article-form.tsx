@@ -64,7 +64,7 @@ export function ArticleForm({ bot, article, category }: { bot: string; article?:
           <Label>Category</Label>
           <select className={inputCls} value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}>
             <option value="">No category</option>
-            {cats.data?.categories.map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}
+            {cats.data?.categories.filter((c) => c.open).map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}
           </select>
         </div>
         <div>

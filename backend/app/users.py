@@ -12,11 +12,12 @@ import secrets
 import sys
 
 from fastapi import Cookie, Depends, HTTPException
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, true
 from sqlalchemy.orm import Session
 
 from .db import get_db
-from .models import LoginSession, User, now
+from .models import LoginSession, SnArticle, SnCategory, SnLink, User, now
+from .servicenow import descendants
 
 MIN_PASSWORD = 8
 # scrypt cost: ~50 ms per hash, slow enough to make guessing billions of passwords impractical
@@ -48,6 +49,7 @@ def add_user_columns(con) -> None:
     con.exec_driver_sql("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT true")
     con.exec_driver_sql("ALTER TABLE users ALTER COLUMN is_admin SET DEFAULT false")
     con.exec_driver_sql("ALTER TABLE users ADD COLUMN IF NOT EXISTS kb_ids JSONB NOT NULL DEFAULT '[]'::jsonb")
+    con.exec_driver_sql("ALTER TABLE users ADD COLUMN IF NOT EXISTS cat_ids JSONB NOT NULL DEFAULT '[]'::jsonb")
 
 
 def token_hash(token: str) -> str:
@@ -73,9 +75,28 @@ def current_user(kb_session: str | None = Cookie(default=None), db: Session = De
     return user
 
 
-def can_open(user: User, chatbot_id: int) -> bool:
-    """True if the user may see and change this KB. Routes answer a KB or item they can't open as if it didn't exist."""
-    return bool(user.is_admin) or chatbot_id in (user.kb_ids or [])
+def allowed_cats(db: Session, user: User, chatbot_id: int) -> set[int] | None:
+    """What of this KB the user may see and change. None: all of it (admins, and KBs in kb_ids). Otherwise the
+    ServiceNow category ids they picked in this KB plus every subcategory; an empty set means no access at all."""
+    if user.is_admin or chatbot_id in (user.kb_ids or []):
+        return None
+    picked = db.scalars(select(SnCategory.id).where(SnCategory.chatbot_id == chatbot_id, SnCategory.id.in_(user.cat_ids or []))).all()
+    return {d for c in picked for d in descendants(db, c)}
+
+
+def fits(cats: set[int] | None, *cat_ids: int | None) -> bool:
+    """True if any of these category ids is inside `cats` (from allowed_cats). None means the whole KB, so always True."""
+    return cats is None or any(c in cats for c in cat_ids)
+
+
+def article_in(cats: set[int] | None):
+    """SQL filter: articles whose category, or proposed category, the user may open."""
+    return true() if cats is None else SnArticle.category_id.in_(cats) | SnArticle.p_category_id.in_(cats)
+
+
+def link_in(cats: set[int] | None):
+    """SQL filter: web-page links in a category the user may open."""
+    return true() if cats is None else SnLink.category_id.in_(cats)
 
 
 def require_admin(user: User = Depends(current_user)) -> User:
@@ -86,9 +107,9 @@ def require_admin(user: User = Depends(current_user)) -> User:
 
 
 def owned(db: Session, model, row_id: int, user: User):
-    """The row, or None when it is missing or in a KB the user can't open: callers answer both the same way."""
+    """The row, or None when it is missing or in a KB the user can't open whole: callers answer both the same way."""
     row = db.get(model, row_id)
-    return row if row and can_open(user, row.chatbot_id) else None
+    return row if row and allowed_cats(db, user, row.chatbot_id) is None else None
 
 
 def actor(user: User = Depends(current_user)) -> str:

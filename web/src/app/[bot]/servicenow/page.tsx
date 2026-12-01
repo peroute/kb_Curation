@@ -16,10 +16,11 @@ export default function SnTodoPage() {
   const [now] = useState(() => Date.now());
   const o = useApi<SnOverview>(`/api/chatbots/${bot}/servicenow/overview`, 15000);
   const queue = useApi<{ total: number; articles: SnArticle[] }>(`/api/chatbots/${bot}/servicenow/articles?status=queue&limit=500`, 15000);
-  const draft = useApi<Draft>(`/api/chatbots/${bot}/servicenow/draft`, 15000);
+  const full = o.data?.full;   // releases are only for users with the whole KB
+  const draft = useApi<Draft>(full ? `/api/chatbots/${bot}/servicenow/draft` : null, 15000);
   const links = useApi<SnLink[]>(`/api/chatbots/${bot}/servicenow/links`, 15000);
   const error = o.error || queue.error || draft.error || links.error;
-  const ready = o.data && queue.data && draft.data && links.data;
+  const ready = o.data && queue.data && (draft.data || !full) && links.data;
 
   const rows = queue.data?.articles ?? [];
   const review = rows.filter((a) => a.status === "review" || a.p_stage === "review");
@@ -73,7 +74,7 @@ export default function SnTodoPage() {
           )} />
 
           <p className="mt-6 text-xs text-muted">
-            {checked} web {checked === 1 ? "page" : "pages"} checked in the last 24 hours · Last release: {last ? `version ${last.number} (${new Date(last.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })})` : "none yet"}
+            {checked} web {checked === 1 ? "page" : "pages"} checked in the last 24 hours{full && <> · Last release: {last ? `version ${last.number} (${new Date(last.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })})` : "none yet"}</>}
           </p>
         </>
       )}

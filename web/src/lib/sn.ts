@@ -29,6 +29,7 @@ export type SnLink = {
 };
 export type SnCategory = {
   id: number; name: string; path: string; parent_id: number | null; active: boolean; depth: number;
+  open: boolean;   // false: only a folder on the way to the user's categories; nothing can be added to it
   total: number; waiting: number; published: number; links: SnLink[];
 };
 export type SnDecision = { action: "update" | "remove" | "new" | "none"; article_id?: number; title: string; reason: string; result?: string };
@@ -45,6 +46,7 @@ export type SnVersion = {
   changes?: Change[];
 };
 export type SnOverview = {
+  full: boolean;   // false: the user has only some categories, so releases are hidden
   imported: boolean; import: { at: string; by: string; articles: number; categories?: number } | null;
   articles: Record<SnState, number>; waiting: number; waiting_by_kind: Record<string, number>; live: number; categories: number;
   links: { total: number; error: number; checking: number };

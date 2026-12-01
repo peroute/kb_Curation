@@ -277,7 +277,7 @@ function Detail({ id, bot, cats, onDecided, onChanged }: { id: number; bot: stri
           <input className={inputCls} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
           <select className={inputCls} value={draft.category_id} onChange={(e) => setDraft({ ...draft, category_id: e.target.value })}>
             <option value="">Uncategorized</option>
-            {cats.map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}
+            {cats.filter((c) => c.open).map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}
           </select>
           <textarea className="h-[420px] w-full rounded-[10px] border border-line p-3 font-mono text-[12.5px] leading-relaxed outline-none focus:border-neutral-400" value={draft.content} onChange={(e) => setDraft({ ...draft, content: e.target.value })} />
           <p className="text-xs text-muted">One item per line: “## ” headings, “- ” bullets, “1. ” steps, “a | b” table rows, [text](url) links. Keep image lines as they are.</p>

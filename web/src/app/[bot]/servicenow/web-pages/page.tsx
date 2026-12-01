@@ -162,7 +162,7 @@ function AddPage({ bot, cats, group, onClose, onDone }: { bot: string; cats: SnC
   const [err, setErr] = useState("");
   const have = new Set(group?.links.map((l) => l.category_id));
   const ql = q.toLowerCase().trim();
-  const list = cats.filter((c) => !have.has(c.id) && (showEmpty || c.total > 0 || picked.includes(c.id)) && (!ql || c.path.toLowerCase().includes(ql)));
+  const list = cats.filter((c) => c.open && !have.has(c.id) && (showEmpty || c.total > 0 || picked.includes(c.id)) && (!ql || c.path.toLowerCase().includes(ql)));
   const save = async () => {
     setBusy(true);
     setErr("");

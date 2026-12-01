@@ -164,12 +164,13 @@ export function Modal({ title, children, onClose, footer, width = "max-w-md" }: 
   useEscape(onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]" onMouseDown={onClose}>
-      <div role="dialog" aria-modal className={cn("rise w-full rounded-2xl bg-white shadow-xl", width)} onMouseDown={(e) => e.stopPropagation()}>
+      {/* never taller than the screen: the middle scrolls so the title and buttons stay in view */}
+      <div role="dialog" aria-modal className={cn("rise flex max-h-full w-full flex-col rounded-2xl bg-white shadow-xl", width)} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 pt-5">
           <h2 className="text-base font-semibold">{title}</h2>
           <button onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-neutral-500 hover:bg-neutral-100"><X className="size-4" /></button>
         </div>
-        <div className="px-5 py-4">{children}</div>
+        <div className="scroll-thin min-h-0 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-3.5">{footer}</div>}
       </div>
     </div>
