@@ -13,6 +13,15 @@ def test_only_runs_on_a_local_database() -> None:
     assert not is_local("postgresql+psycopg://kb:pw@kb.ttu.edu:5432/kb_curation")
 
 
+def test_demo_uses_its_own_database() -> None:
+    """Same server and login, only the database name changes: the demo never touches the real local data."""
+    from app.demo import demo_url
+
+    url = demo_url("postgresql+psycopg://kb:pw@localhost:5432/kb_curation")
+    assert url == "postgresql+psycopg://kb:pw@localhost:5432/kb_curation_demo"
+    assert demo_url(url) == url
+
+
 @needs_db
 def test_seed_fills_every_screen(env) -> None:
     from sqlalchemy import func, select
@@ -24,7 +33,6 @@ def test_seed_fills_every_screen(env) -> None:
     s.add(Chatbot(key="ttu-online", name="TTU Online", description=""))
     s.commit()
     demo.seed(s)
-    demo.seed(s)                                     # safe to run again: starts over instead of piling up
     for bot in s.scalars(select(Chatbot)):
         arts = s.scalars(select(SnArticle).where(SnArticle.chatbot_id == bot.id)).all()
         assert {a.status for a in arts} == set(sn.STATES), bot.key                    # every Knowledge base tab has articles

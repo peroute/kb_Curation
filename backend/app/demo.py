@@ -1,10 +1,12 @@
-"""Demo data for a local database: every ServiceNow screen filled, plus users with each kind of access.
+"""Demo database for trying the app: every ServiceNow screen filled, plus users with each kind of access.
 
-    python -m app.demo          # start the API once first, so every table and column exists
+    python -m app.demo          # build it (again)
+    python -m app.demo serve    # run the API on it, port 8010
 
-Deletes the ServiceNow data of every KB (categories, articles, web pages, releases, their History) and builds it again
-through the app's own functions. Other users and their passwords are kept; the demo users are made again.
-Refuses to run unless DATABASE_URL points at this machine, so it can never wipe the server's database.
+Local only and gitignored: committed code stays production only, so nothing in the app knows this file exists.
+
+Its own database (kb_curation_demo, next to the one in DATABASE_URL), dropped and built fresh on every run through
+the app's own functions, so the real local data is never touched. Refuses to run unless that server is this machine.
 Demo web pages check "only when I check", so the running API never fetches real sites or calls the AI by itself.
 """
 from __future__ import annotations
@@ -13,16 +15,20 @@ import hashlib
 import sys
 from datetime import timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import create_engine, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from . import servicenow as sn
 from .diffing import line_diff
-from .models import (Activity, Chatbot, SnArticle, SnArticleEvent, SnCategory, SnLink, SnLinkEvent, SnVersion, User, now)
-from .users import find_user, hash_password
+from .config import DATABASE_URL
+from .db import Base
+from .models import Chatbot, SnArticle, SnCategory, SnLink, SnLinkEvent, User, now
+from .users import hash_password
 
 PASSWORD = "demopass123"
+BOTS = (("k12", "TTU K-12", "Texas Tech K-12 chatbot for families, students and schools"),       # as main.seed makes them
+        ("ttu-online", "TTU Online", "Texas Tech Online chatbot for prospective and current online students"))
 ADMIN = "Demo Admin"
 
 # Category tree, then two articles per subcategory: (title, one-line summary). Same tree in both KBs.
@@ -56,6 +62,11 @@ TREE = {
 }
 
 
+def demo_url(url: str) -> str:
+    """The demo database: same server and login as DATABASE_URL, its own database, so it never touches real data."""
+    return make_url(url).set(database="kb_curation_demo").render_as_string(hide_password=False)
+
+
 def is_local(url: str) -> bool:
     """True when the database is on this machine: the only place demo data may replace real data."""
     return make_url(url).host in ("localhost", "127.0.0.1", "::1")
@@ -77,18 +88,6 @@ def _html(title: str, summary: str) -> str:
     return (f"<h2>Overview</h2><p>{summary[0].upper()}{summary[1:]}.</p><h2>Steps</h2><ol><li>Sign in to the student portal.</li>"
             f"<li>Open <strong>{title}</strong>.</li><li>Follow the instructions on the page.</li></ol>"
             "<h2>Need help?</h2><p>Contact the support center or open a ticket.</p>")
-
-
-def _wipe(db: Session) -> None:
-    """Remove the ServiceNow data of every KB, and the demo users."""
-    db.execute(delete(Activity).where(Activity.area == "servicenow"))
-    for model in (SnVersion, SnLinkEvent, SnLink, SnArticleEvent, SnArticle, SnCategory):
-        db.execute(delete(model))
-    for name in (ADMIN, "Demo Editor", "Demo Finance", "Demo Scholarships", "Demo Online Tech"):
-        u = find_user(db, name)
-        if u:
-            db.delete(u)
-    db.commit()
 
 
 def _import(db: Session, bot: Chatbot) -> None:
@@ -145,8 +144,8 @@ def _changes(db: Session, bot: Chatbot, by: dict[str, SnArticle], cat: dict[str,
     _act(db, by["Missed payments"], "suggest_retire", "Demo Finance", "Replaced by the new payment plan page.")  # pending retirement
     _act(db, by["Dropping a course"], "suggest_retire", "Demo Editor")
     _act(db, by["Dropping a course"], "retire", ADMIN)                                                         # retired, not released
-    sn.set_flags(db, by["Exam accommodations"], ADMIN, ["Internal only", "Accessibility"])
-    sn.record(db, bot.id, "flags", ADMIN, "Set the flags of “Exam accommodations” to: Internal only, Accessibility",
+    sn.set_flags(db, by["Exam accommodations"], ADMIN, ["Internal only"])
+    sn.record(db, bot.id, "flags", ADMIN, "Set the flags of “Exam accommodations” to: Internal only",
               article_id=by["Exam accommodations"].id)
     db.commit()
 
@@ -216,8 +215,7 @@ def _users(db: Session) -> None:
 
 
 def seed(db: Session) -> None:
-    """Replace the ServiceNow data of every KB with the demo data, and make the demo users."""
-    _wipe(db)
+    """Fill a database that has only its chatbots with the demo data, and make the demo users."""
     for bot in db.scalars(select(Chatbot).order_by(Chatbot.id)).all():
         _import(db, bot)
         sn.publish_version(db, bot, "First release", ADMIN)
@@ -235,11 +233,26 @@ def seed(db: Session) -> None:
 
 
 if __name__ == "__main__":
-    from .db import SessionLocal, engine
+    url = make_url(demo_url(DATABASE_URL))
+    if not is_local(url.render_as_string(hide_password=False)):
+        sys.exit(f"Refusing: the database server is {url.host}, not this machine. The demo database is only made locally.")
+    if sys.argv[1:] == ["serve"]:
+        import os
 
-    if not is_local(str(engine.url)):
-        sys.exit(f"Refusing: the database is on {engine.url.host}, not this machine. Demo data only goes in a local database.")
-    with SessionLocal() as session:
+        import uvicorn
+
+        os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)   # beats .env: load_dotenv never overrides
+        uvicorn.run("app.main:app", port=8010, reload=True, reload_dirs=["app"])
+        sys.exit()
+    with create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT").connect() as con:   # start from empty
+        con.exec_driver_sql(f'DROP DATABASE IF EXISTS "{url.database}" WITH (FORCE)')      # FORCE: a running demo API lets go
+        con.exec_driver_sql(f'CREATE DATABASE "{url.database}"')
+    engine = create_engine(url)
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        session.add_all(Chatbot(key=k, name=n, description=d) for k, n, d in BOTS)
+        session.commit()
         seed(session)
-    print(f"Demo data loaded. Sign in as {ADMIN}, Demo Editor, Demo Finance, Demo Scholarships or Demo Online Tech "
-          f"(password: {PASSWORD}).")
+    engine.dispose()
+    print(f"Demo database {url.database} ready. Run the API on it: python -m app.demo serve. Sign in as {ADMIN}, Demo Editor, "
+          f"Demo Finance, Demo Scholarships or Demo Online Tech (password: {PASSWORD}).")
