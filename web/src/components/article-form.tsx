@@ -63,7 +63,7 @@ export function ArticleForm({ bot, article, category }: { bot: string; article?:
         <div>
           <Label>Category</Label>
           <select className={inputCls} value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}>
-            <option value="">No category</option>
+            <option value="" disabled>Choose a category</option>
             {cats.data?.categories.filter((c) => c.open).map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}
           </select>
         </div>
@@ -92,11 +92,11 @@ export function ArticleForm({ bot, article, category }: { bot: string; article?:
         <div className="flex justify-end gap-2 border-t border-line pt-4">
           <Link href={back}><Button>Cancel</Button></Link>
           {article ? <>
-            <Button variant={canSend ? "secondary" : "primary"} busy={busy === "save"} onClick={() => save(false)}>Save</Button>
-            {canSend && <Button variant="primary" busy={busy === "send"} onClick={() => save(true)}>Save and send for review</Button>}
+            <Button variant={canSend ? "secondary" : "primary"} busy={busy === "save"} disabled={!f.category_id} onClick={() => save(false)}>Save</Button>
+            {canSend && <Button variant="primary" busy={busy === "send"} disabled={!f.category_id} onClick={() => save(true)}>Save and send for review</Button>}
           </> : <>
-            <Button busy={busy === "draft"} onClick={() => create(false)}>Save as draft</Button>
-            <Button variant="primary" busy={busy === "review"} onClick={() => create(true)}>Send for review</Button>
+            <Button busy={busy === "draft"} disabled={!f.category_id} onClick={() => create(false)}>Save as draft</Button>
+            <Button variant="primary" busy={busy === "review"} disabled={!f.category_id} onClick={() => create(true)}>Send for review</Button>
           </>}
         </div>
       </div>

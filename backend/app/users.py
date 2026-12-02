@@ -16,7 +16,7 @@ from sqlalchemy import delete, func, select, true
 from sqlalchemy.orm import Session
 
 from .db import get_db
-from .models import LoginSession, SnArticle, SnCategory, SnLink, User, now
+from .models import LoginSession, SnArticle, SnCategory, User, now
 from .servicenow import descendants
 
 MIN_PASSWORD = 8
@@ -92,11 +92,6 @@ def fits(cats: set[int] | None, *cat_ids: int | None) -> bool:
 def article_in(cats: set[int] | None):
     """SQL filter: articles whose category, or proposed category, the user may open."""
     return true() if cats is None else SnArticle.category_id.in_(cats) | SnArticle.p_category_id.in_(cats)
-
-
-def link_in(cats: set[int] | None):
-    """SQL filter: web-page links in a category the user may open."""
-    return true() if cats is None else SnLink.category_id.in_(cats)
 
 
 def require_admin(user: User = Depends(current_user)) -> User:

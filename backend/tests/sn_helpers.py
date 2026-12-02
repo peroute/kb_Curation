@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 
-from app.models import SnArticle
+from app.models import SnArticle, SnCategory
 
 T1 = "2026-01-01 00:00:00"
 T2 = "2026-02-01 00:00:00"
@@ -27,3 +27,11 @@ def published(s, bot, content, **kw) -> SnArticle:
     s.add(a)
     s.commit()
     return a
+
+
+def category(s, bot) -> int:
+    """A committed category, since every article needs one."""
+    c = SnCategory(chatbot_id=bot.id, sys_id=uuid.uuid4().hex, name="General", path="General")
+    s.add(c)
+    s.commit()
+    return c.id

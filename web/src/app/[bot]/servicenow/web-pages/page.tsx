@@ -23,6 +23,7 @@ export default function SnWebPagesPage() {
   const [removing, setRemoving] = useState<Group | null>(null);
   const links = useApi<SnLink[]>(`/api/chatbots/${bot}/servicenow/links`, 10000);
   const cats = useApi<{ categories: SnCategory[] }>(`/api/chatbots/${bot}/servicenow/categories`);
+  const admin = !!useApi<{ is_admin: boolean }>("/api/me").data?.is_admin;   // everyone sees the pages; only admins change them
   const error = links.error || cats.error;
 
   const groups = useMemo(() => {
@@ -43,17 +44,17 @@ export default function SnWebPagesPage() {
     } catch (e) { toast((e as Error).message, true); } finally { links.reload(); }
   };
   const del = (ids: number[]) => Promise.all(ids.map((id) => api(`/api/servicenow/links/${id}`, { method: "DELETE" })));
-  const row = (g: Group) => <Row key={g.url} g={g} call={call} del={del} onAdd={() => setAdding(g)} onRemove={() => setRemoving(g)} />;
+  const row = (g: Group) => <Row key={g.url} g={g} admin={admin} call={call} del={del} onAdd={() => setAdding(g)} onRemove={() => setRemoving(g)} />;
 
   return (
     <Page>
       <PageHeader title="Web pages" description="When one of these pages changes, the AI suggests updates to the articles in its categories."
-        actions={cats.data?.categories.length ? <Button variant="primary" onClick={() => setAdding("new")}><Plus className="size-3.5" /> Add a web page</Button> : null} />
+        actions={admin && cats.data?.categories.length ? <Button variant="primary" onClick={() => setAdding("new")}><Plus className="size-3.5" /> Add a web page</Button> : null} />
       {error && <ErrorNote>{error}</ErrorNote>}
       {!links.data || !cats.data ? (!error && <Loading />) : cats.data.categories.length === 0 ? (
         <Card><Empty icon={<Globe className="size-5" />} title="Nothing imported yet">Web pages can be added once the knowledge base is imported.</Empty></Card>
       ) : groups.length === 0 ? (
-        <Card><Empty icon={<Globe className="size-5" />} title="No web pages yet" action={<Button variant="primary" onClick={() => setAdding("new")}><Plus className="size-3.5" /> Add a web page</Button>}>Add the pages your articles are based on.</Empty></Card>
+        <Card><Empty icon={<Globe className="size-5" />} title="No web pages yet" action={admin && <Button variant="primary" onClick={() => setAdding("new")}><Plus className="size-3.5" /> Add a web page</Button>}>Add the pages your articles are based on.</Empty></Card>
       ) : (
         <>
           {problems.map((g) => (
@@ -63,11 +64,11 @@ export default function SnWebPagesPage() {
                 <p className="font-semibold">{title(g)} can&apos;t be read</p>
                 <p className="truncate text-xs text-muted">{shortUrl(g.url)}</p>
                 <p className="mt-1 text-[13px] text-red-700">{g.links.find((l) => l.error)?.error}</p>
-                <Chips g={g} call={call} del={del} onAdd={() => setAdding(g)} />
+                <Chips g={g} admin={admin} call={call} del={del} onAdd={() => setAdding(g)} />
               </div>
               <a href={g.url} target="_blank" rel="noreferrer"><Button>Open page ↗</Button></a>
-              <Button onClick={() => setMoving(g)}>Change address</Button>
-              <Menu g={g} call={call} onRemove={() => setRemoving(g)} />
+              {admin && <Button onClick={() => setMoving(g)}>Change address</Button>}
+              <Menu g={g} admin={admin} call={call} onRemove={() => setRemoving(g)} />
             </div>
           ))}
           {checked > 0 && <p className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-[13px] text-green-800">✓ <b>{plural(checked, "page")}</b> checked in the last 24 hours. All fine.</p>}
@@ -98,35 +99,35 @@ export default function SnWebPagesPage() {
 
 type Call = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
 
-function Row({ g, call, del, onAdd, onRemove }: { g: Group; call: Call; del: (ids: number[]) => Promise<unknown>; onAdd: () => void; onRemove: () => void }) {
+function Row({ g, admin, call, del, onAdd, onRemove }: { g: Group; admin: boolean; call: Call; del: (ids: number[]) => Promise<unknown>; onAdd: () => void; onRemove: () => void }) {
   return (
     <div className="flex items-start gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 truncate text-[13px] font-medium">{busy(g) && <Loader2 className="size-3.5 animate-spin text-blue-600" />}{title(g)}</p>
         <p className="truncate text-xs text-muted">{shortUrl(g.url)}</p>
-        <Chips g={g} call={call} del={del} onAdd={onAdd} />
+        <Chips g={g} admin={admin} call={call} del={del} onAdd={onAdd} />
       </div>
-      <Menu g={g} call={call} onRemove={onRemove} />
+      <Menu g={g} admin={admin} call={call} onRemove={onRemove} />
     </div>
   );
 }
 
-function Chips({ g, call, del, onAdd }: { g: Group; call: Call; del: (ids: number[]) => Promise<unknown>; onAdd: () => void }) {
+function Chips({ g, admin, call, del, onAdd }: { g: Group; admin: boolean; call: Call; del: (ids: number[]) => Promise<unknown>; onAdd: () => void }) {
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5">
       {g.links.map((l) => (
         <span key={l.id} className="inline-flex items-center gap-1 rounded-full bg-neutral-100 py-0.5 pl-2.5 pr-1 text-xs">
           {l.category?.split(" > ").slice(-2).join(" › ") ?? "?"}
           {/* the last category is removed with Remove, which asks first */}
-          {g.links.length > 1 && <button aria-label={`Remove ${l.category}`} onClick={() => call(() => del([l.id]), "Category removed")} className="rounded-full p-0.5 text-neutral-400 hover:bg-neutral-200 hover:text-ink"><X className="size-3" /></button>}
+          {admin && g.links.length > 1 && <button aria-label={`Remove ${l.category}`} onClick={() => call(() => del([l.id]), "Category removed")} className="rounded-full p-0.5 text-neutral-400 hover:bg-neutral-200 hover:text-ink"><X className="size-3" /></button>}
         </span>
       ))}
-      <button onClick={onAdd} className="rounded-full border border-dashed border-line px-2.5 py-0.5 text-xs text-muted hover:text-ink">+ Category</button>
+      {admin && <button onClick={onAdd} className="rounded-full border border-dashed border-line px-2.5 py-0.5 text-xs text-muted hover:text-ink">+ Category</button>}
     </div>
   );
 }
 
-function Menu({ g, call, onRemove }: { g: Group; call: Call; onRemove: () => void }) {
+function Menu({ g, admin, call, onRemove }: { g: Group; admin: boolean; call: Call; onRemove: () => void }) {
   const first = g.links[0];
   const item = "block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-neutral-100 disabled:opacity-40";
   const check = (audit: boolean) => call(() => api(`/api/servicenow/links/${first.id}/check`, { body: { audit } }),
@@ -137,15 +138,15 @@ function Menu({ g, call, onRemove }: { g: Group; call: Call; onRemove: () => voi
       <div className="absolute right-0 z-30 mt-1 w-60 rounded-xl border border-line bg-white p-1 text-[13px] shadow-lg">
         <button disabled={busy(g)} onClick={() => check(false)} className={item}>Check now</button>
         <button disabled={busy(g) || !first.last_checked_at} onClick={() => check(true)} className={item}>Compare with the articles</button>
-        <label className="flex items-center gap-2 whitespace-nowrap px-2.5 py-1.5">Check every
+        {admin && <label className="flex items-center gap-2 whitespace-nowrap px-2.5 py-1.5">Check every
           <select className="h-7 flex-1 rounded-lg border border-line bg-white px-1 text-xs" value={String(first.schedule_hours ?? "")}
             onChange={(e) => { const v = e.target.value; call(() => Promise.all(g.links.map((l) => api(`/api/servicenow/links/${l.id}`, { method: "PATCH", body: { set_schedule: true, schedule_hours: v ? Number(v) : null } }))), "Schedule saved"); }}>
             {SCHEDULES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             {!SCHEDULES.some((s) => s.value === String(first.schedule_hours ?? "")) && <option value={String(first.schedule_hours)}>{first.schedule_hours} hours</option>}
           </select>
-        </label>
+        </label>}
         <a href={g.url} target="_blank" rel="noreferrer" className={item}>Open page ↗</a>
-        <button onClick={onRemove} className={cn(item, "text-red-600")}>Remove</button>
+        {admin && <button onClick={onRemove} className={cn(item, "text-red-600")}>Remove</button>}
       </div>
     </details>
   );

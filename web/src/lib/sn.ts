@@ -46,7 +46,7 @@ export type SnVersion = {
   changes?: Change[];
 };
 export type SnOverview = {
-  full: boolean;   // false: the user has only some categories, so releases are hidden
+  releases: boolean;   // true for admins: only they see releases
   imported: boolean; import: { at: string; by: string; articles: number; categories?: number } | null;
   articles: Record<SnState, number>; waiting: number; waiting_by_kind: Record<string, number>; live: number; categories: number;
   links: { total: number; error: number; checking: number };

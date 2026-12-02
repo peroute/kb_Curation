@@ -355,6 +355,8 @@ def _tidy(content: str) -> str:
 def create_article(db: Session, bot: Chatbot, actor: str, *, title: str, content: str, category_id: int | None,
                    flags: list[str], review: bool) -> SnArticle:
     """A new article written in the app, saved as a draft or sent straight to review."""
+    if not category_id:
+        raise SnError("Choose a category.")
     _check(db, bot.id, title, content, category_id)
     a = SnArticle(chatbot_id=bot.id, status="review" if review else "draft", category_id=category_id or None,
                   p_title=title.strip(), p_content=_tidy(content), p_category_id=category_id or None, p_kind="written",
@@ -369,6 +371,8 @@ def edit(db: Session, a: SnArticle, actor: str, *, title=None, content=None, cat
     """Change the text. A draft or review article is edited in place; a published one gets (or keeps) a pending change."""
     if a.status in ("pending_retirement", "retired"):
         raise SnError("Keep it published or restore it before editing.")
+    if category_id == 0:                                     # None keeps the category; 0 would clear it
+        raise SnError("Choose a category.")
     _check(db, a.chatbot_id, title, content, category_id)
     if a.status == "published" and not has_proposal(a):
         a.p_title, a.p_content, a.p_category_id = a.title, a.content, a.category_id

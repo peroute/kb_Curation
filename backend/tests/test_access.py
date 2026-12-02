@@ -80,9 +80,8 @@ def test_lists_show_only_my_categories(finance_user, world) -> None:
     titles = [a["title"] for a in c.get("/api/chatbots/k12/servicenow/articles?status=published").json()["articles"]]
     assert titles == ["refund"]
     assert [x["name"] for x in c.get("/api/chatbots/k12/servicenow/categories").json()["categories"]] == ["Finance", "Refunds"]
-    assert [l["url"] for l in c.get("/api/chatbots/k12/servicenow/links").json()] == ["https://x.edu/r"]
+    assert sorted(l["url"] for l in c.get("/api/chatbots/k12/servicenow/links").json()) == ["https://x.edu/h", "https://x.edu/r"]  # all links
     assert c.get("/api/chatbots/k12/servicenow/review-summary").json()["status"]["published"] == 1
-    assert c.get("/api/chatbots/k12/servicenow/overview").json()["full"] is False
 
 
 def test_subcategory_alone_shows_its_parent_as_a_folder(env, world) -> None:
@@ -107,9 +106,6 @@ def test_other_category_items_are_not_found(finance_user, world) -> None:
     assert c.get(f"/api/servicenow/articles/{a['housing'].id}").status_code == 404
     assert c.get(f"/api/servicenow/articles/{a['none'].id}").status_code == 404
     assert c.patch(f"/api/servicenow/articles/{a['housing'].id}", json={"title": "x"}).status_code == 404
-    assert c.post(f"/api/servicenow/links/{l['housing'].id}/check", json={}).status_code == 404
-    c.delete(f"/api/servicenow/links/{l['housing'].id}")
-    assert world["s"].get(type(l["housing"]), l["housing"].id) is not None      # not deleted
 
 
 def test_cannot_move_or_create_outside_my_categories(finance_user, world) -> None:
@@ -119,14 +115,42 @@ def test_cannot_move_or_create_outside_my_categories(finance_user, world) -> Non
     assert c.post("/api/chatbots/k12/servicenow/articles", json={"title": "t", "content": "c", "category_id": world["hou"].id}).status_code == 403
     assert c.post("/api/chatbots/k12/servicenow/articles", json={"title": "t", "content": "c"}).status_code == 403
     assert c.post("/api/chatbots/k12/servicenow/articles", json={"title": "t", "content": "c", "category_id": world["ref"].id}).status_code == 200
-    assert c.post("/api/chatbots/k12/servicenow/links", json={"category_id": world["hou"].id, "url": "https://x.edu/z"}).status_code == 403
 
 
-def test_releases_need_the_whole_kb(finance_user) -> None:
-    c = finance_user
-    for path in ("draft", "versions", "export?scope=everything"):
-        assert c.get(f"/api/chatbots/k12/servicenow/{path}").status_code == 403
-    assert c.post("/api/chatbots/k12/servicenow/publish", json={}).status_code == 403
+def test_only_admins_change_web_links(env, world, finance_user) -> None:
+    """Everyone sees every web link; only admins add, edit or remove them."""
+    from app.main import app
+
+    l = world["links"]["refund"]                 # in the user's own category: still not theirs to change
+    whole = client_as(env, world["User"](id=5, name="Whole", password_hash="x", is_admin=False, kb_ids=[world["bot"].id], cat_ids=[]))
+    try:
+        for c in (finance_user, whole):
+            assert c.post("/api/chatbots/k12/servicenow/links", json={"category_id": world["ref"].id, "url": "https://x.edu/z"}).status_code == 403
+            assert c.patch(f"/api/servicenow/links/{l.id}", json={"label": "x"}).status_code == 403
+            assert c.delete(f"/api/servicenow/links/{l.id}").status_code == 403
+        assert world["s"].get(type(l), l.id) is not None      # not deleted
+        admin = client_as(env, world["User"](id=1, name="Pat", password_hash="x", is_admin=True))
+        assert admin.post("/api/chatbots/k12/servicenow/links", json={"category_id": world["hou"].id, "url": "https://x.edu/z"}).status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_releases_are_admin_only(env, world, finance_user) -> None:
+    from app.main import app
+
+    whole = client_as(env, world["User"](id=5, name="Whole", password_hash="x", is_admin=False, kb_ids=[world["bot"].id], cat_ids=[]))
+    try:
+        for c in (finance_user, whole):     # category-only and whole-KB non-admins alike
+            for path in ("draft", "versions", "export?scope=everything"):
+                assert c.get(f"/api/chatbots/k12/servicenow/{path}").status_code == 403
+            assert c.post("/api/chatbots/k12/servicenow/publish", json={}).status_code == 403
+            assert c.get("/api/chatbots/k12/servicenow/overview").json()["releases"] is False
+            assert c.get("/api/chatbots/k12/servicenow/review-summary").json()["releases"] is False
+        admin = client_as(env, world["User"](id=1, name="Pat", password_hash="x", is_admin=True))
+        assert admin.get("/api/chatbots/k12/servicenow/draft").status_code == 200
+        assert admin.get("/api/chatbots/k12/servicenow/overview").json()["releases"] is True
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_history_shows_only_my_articles(finance_user, world) -> None:

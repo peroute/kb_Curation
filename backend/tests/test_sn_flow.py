@@ -9,7 +9,7 @@ from app import docgen, servicenow as sn
 from app.diffing import word_diff
 from app.models import SnArticle, SnArticleEvent, SnCategory, SnLink, SnLinkEvent, now
 from conftest import needs_db
-from sn_helpers import CATS, T1, T2, published, rec
+from sn_helpers import CATS, T1, T2, category, published, rec
 
 
 def test_pick_versions_published_with_newer_draft():
@@ -62,11 +62,23 @@ def test_normalize_flags():
 @needs_db
 def test_new_article_draft_review_publish(env):
     s, bot, sn = env
-    a = sn.create_article(s, bot, "Pat", title="Q?", content="A.", category_id=None, flags=["internal only"], review=False)
+    a = sn.create_article(s, bot, "Pat", title="Q?", content="A.", category_id=category(s, bot), flags=["internal only"], review=False)
     assert (a.status, a.p_content, a.content, a.labels) == ("draft", "A.", None, ["Internal only"]) and not sn.in_todo(a)
     sn.send_for_review(s, a, "Pat"); assert a.status == "review" and sn.in_todo(a)
     sn.publish_article(s, a, "Pat")
     assert (a.status, a.content, a.p_content) == ("published", "A.", None) and not sn.in_todo(a)
+
+
+@needs_db
+def test_every_article_needs_a_category(env, api_client):
+    s, bot, sn = env
+    with pytest.raises(sn.SnError, match="Choose a category"):
+        sn.create_article(s, bot, "Pat", title="Q", content="A", category_id=None, flags=[], review=False)
+    a = sn.create_article(s, bot, "Pat", title="Q", content="A", category_id=category(s, bot), flags=[], review=False)
+    with pytest.raises(sn.SnError, match="Choose a category"):
+        sn.edit(s, a, "Pat", category_id=0)
+    r = api_client.post("/api/chatbots/k12/servicenow/articles", json={"title": "Q", "content": "A", "category_id": None, "flags": [], "review": True})
+    assert r.status_code == 400
 
 
 @needs_db
@@ -88,7 +100,7 @@ def test_discard(env):
     s, bot, sn = env
     a = published(s, bot, "Old."); sn.edit(s, a, "Pat", content="New."); sn.discard(s, a, "Pat")
     assert (a.content, a.p_content, a.p_stage) == ("Old.", None, None)
-    b = sn.create_article(s, bot, "Pat", title="Q", content="A", category_id=None, flags=[], review=True)
+    b = sn.create_article(s, bot, "Pat", title="Q", content="A", category_id=category(s, bot), flags=[], review=True)
     sn.discard(s, b, "Rev"); s.commit(); assert s.get(SnArticle, b.id) is None
     c = published(s, bot, None, status="draft", p_title="t", p_content="x")
     with pytest.raises(sn.SnError, match="next import"): sn.discard(s, c, "Rev")
@@ -246,7 +258,7 @@ def test_release_labels_and_contents(env):
     chg = published(s, bot, "Live text", title="chg"); sn.edit(s, chg, "Pat", content="Draft text")
     pend = published(s, bot, "R", title="pend"); sn.suggest_retire(s, pend, "Pat")
     ret = published(s, bot, "Old", title="ret", status="retired")
-    sn.create_article(s, bot, "Pat", title="new", content="N", category_id=None, flags=[], review=True)
+    sn.create_article(s, bot, "Pat", title="new", content="N", category_id=category(s, bot), flags=[], review=True)
     items = {i["title"]: i for i in sn.release_items(s, bot)}
     assert set(items) == {"pub", "chg", "pend", "ret"}
     assert items["pub"]["labels"] == ["Published", "Internal only"] and items["chg"]["content"] == "Live text"
@@ -268,8 +280,8 @@ def test_everything_export_labels_each_stage(env, api_client):
     sn.edit(s, upd, "Pat", content="New text"); sn.send_for_review(s, upd, "Pat"); sn.publish_article(s, upd, "Pat")
     published(s, bot, "L", title="later")
     published(s, bot, "Gone", title="ret", status="retired")
-    sn.create_article(s, bot, "Pat", title="d", content="D", category_id=None, flags=[], review=False)
-    sn.create_article(s, bot, "Pat", title="r", content="Rv", category_id=None, flags=[], review=True)
+    sn.create_article(s, bot, "Pat", title="d", content="D", category_id=category(s, bot), flags=[], review=False)
+    sn.create_article(s, bot, "Pat", title="r", content="Rv", category_id=category(s, bot), flags=[], review=True)
     s.commit()
     items = {i["title"]: i for i in sn.everything_items(s, bot)}
     assert set(items) == {"rel", "chg", "upd", "later", "ret", "d", "r"}
@@ -292,8 +304,9 @@ def test_everything_export_labels_each_stage(env, api_client):
 
 @needs_db
 def test_api_create_act_and_flags(env, api_client):
+    s, bot, _ = env
     c = api_client
-    a = c.post("/api/chatbots/k12/servicenow/articles", json={"title": "Q?", "content": "A.", "category_id": None, "flags": ["internal only"], "review": True}).json()
+    a = c.post("/api/chatbots/k12/servicenow/articles", json={"title": "Q?", "content": "A.", "category_id": category(s, bot), "flags": ["internal only"], "review": True}).json()
     assert (a["status"], a["flags"]) == ("review", ["Internal only"])
     assert c.get("/api/chatbots/k12/servicenow/articles?status=queue").json()["total"] == 1
     assert c.post(f"/api/servicenow/articles/{a['id']}/publish", json={}).json()["status"] == "published"

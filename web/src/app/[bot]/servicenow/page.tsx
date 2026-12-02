@@ -1,12 +1,12 @@
 "use client";
-import { CheckCircle2, ChevronRight, Library } from "lucide-react";
+import { CheckCircle2, ChevronRight, Library, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useApi, type Change } from "@/lib/api";
-import { KIND_LABEL, type SnArticle, type SnLink, type SnOverview } from "@/lib/sn";
+import { KIND_LABEL, type SnArticle, type SnKind, type SnLink, type SnOverview } from "@/lib/sn";
 import { useBot } from "@/components/shell";
-import { Badge, Button, Card, Empty, ErrorNote, Loading, Page, PageHeader, type Tone } from "@/components/ui";
-import { shortUrl } from "@/lib/utils";
+import { Badge, Button, Card, Empty, ErrorNote, inputCls, Loading, Page, PageHeader, type Tone } from "@/components/ui";
+import { cn, shortUrl } from "@/lib/utils";
 
 type Draft = { base_version: number | null; next_version: number; changes: Change[] };
 const DAY = 24 * 3600 * 1000;
@@ -14,15 +14,25 @@ const DAY = 24 * 3600 * 1000;
 export default function SnTodoPage() {
   const bot = useBot();
   const [now] = useState(() => Date.now());
+  const [q, setQ] = useState("");
+  const [type, setType] = useState("");
+  const [cat, setCat] = useState("");
   const o = useApi<SnOverview>(`/api/chatbots/${bot}/servicenow/overview`, 15000);
   const queue = useApi<{ total: number; articles: SnArticle[] }>(`/api/chatbots/${bot}/servicenow/articles?status=queue&limit=500`, 15000);
-  const full = o.data?.full;   // releases are only for users with the whole KB
-  const draft = useApi<Draft>(full ? `/api/chatbots/${bot}/servicenow/draft` : null, 15000);
+  const releases = o.data?.releases;   // admins only
+  const draft = useApi<Draft>(releases ? `/api/chatbots/${bot}/servicenow/draft` : null, 15000);
   const links = useApi<SnLink[]>(`/api/chatbots/${bot}/servicenow/links`, 15000);
   const error = o.error || queue.error || draft.error || links.error;
-  const ready = o.data && queue.data && (draft.data || !full) && links.data;
+  const ready = o.data && queue.data && (draft.data || !releases) && links.data;
 
-  const rows = queue.data?.articles ?? [];
+  const all = queue.data?.articles ?? [];
+  const kind = (a: SnArticle): SnKind => a.kind ?? "import";
+  const term = q.trim().toLowerCase();
+  const rows = all.filter((a) =>
+    (!term || a.title.toLowerCase().includes(term) || a.number?.toLowerCase().includes(term)) &&
+    (!type || kind(a) === type) &&
+    (!cat || a.category === cat));
+  const filtering = !!(term || type || cat);
   const review = rows.filter((a) => a.status === "review" || a.p_stage === "review");
   const retire = rows.filter((a) => a.status === "pending_retirement");
   const broken = [...new Map((links.data ?? []).filter((l) => l.status === "error").map((l) => [l.url, l])).values()];
@@ -50,8 +60,29 @@ export default function SnTodoPage() {
             </div>
           )}
 
+          {all.length > 0 && (
+            <div className="mb-3 flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
+                <input className={cn(inputCls, "pl-9")} placeholder="Search title or KB number" value={q} onChange={(e) => setQ(e.target.value)} />
+              </div>
+              <select aria-label="Type" className="h-9 rounded-[10px] border border-line bg-white px-3 text-sm" value={type} onChange={(e) => setType(e.target.value)}>
+                <option value="">Type: Any</option>
+                {[...new Set(all.map(kind))].map((k) => <option key={k} value={k}>{KIND_LABEL[k].label}</option>)}
+              </select>
+              <select aria-label="Category" className="h-9 max-w-56 rounded-[10px] border border-line bg-white px-3 text-sm" value={cat} onChange={(e) => setCat(e.target.value)}>
+                <option value="">Category: Any</option>
+                {[...new Set(all.flatMap((a) => a.category ?? []))].sort().map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+          )}
+
           {review.length + retire.length === 0 ? (
+            filtering && all.length > 0 ? (
+              <Card className="mb-6"><Empty icon={<Search className="size-5" />} title="No matches">Try another search, type or category.</Empty></Card>
+            ) : (
             <Card className="mb-6"><Empty icon={<CheckCircle2 className="size-5" />} title="All caught up">Nothing in review or pending retirement. Every change is in the last release.</Empty></Card>
+            )
           ) : (
             <>
               <Section title="In review" items={review} render={(a) => {
@@ -74,7 +105,7 @@ export default function SnTodoPage() {
           )} />
 
           <p className="mt-6 text-xs text-muted">
-            {checked} web {checked === 1 ? "page" : "pages"} checked in the last 24 hours{full && <> · Last release: {last ? `version ${last.number} (${new Date(last.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })})` : "none yet"}</>}
+            {checked} web {checked === 1 ? "page" : "pages"} checked in the last 24 hours{releases && <> · Last release: {last ? `version ${last.number} (${new Date(last.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })})` : "none yet"}</>}
           </p>
         </>
       )}
