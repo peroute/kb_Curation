@@ -249,7 +249,7 @@ function Detail({ id, bot, cats, onDecided, onChanged }: { id: number; bot: stri
         <SnStateBadge status={a.status} />
         {a.status === "published" && a.p_stage && <Badge tone="amber">Change in {a.p_stage}</Badge>}
         {k && <Badge tone={k.tone}>{k.label}</Badge>}
-        {a.flags.map((f) => <Badge key={f} tone={f === "Internal only" ? "red" : "outline"}>{f}</Badge>)}
+        {a.flags.map((f) => <Badge key={f} tone={f === "Internal only" ? "violet" : "outline"}>{f}</Badge>)}
       </div>
       <h2 className="text-xl font-semibold tracking-tight">{a.title}</h2>
       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">

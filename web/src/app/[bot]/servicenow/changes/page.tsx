@@ -11,7 +11,7 @@ import { Badge, Card, Empty, ErrorNote, Loading, Page, PageHeader, Stat, Tabs } 
 import { ago, cn, dateTime, shortUrl } from "@/lib/utils";
 
 type Filter = "all" | "proposals" | "errors";
-const ACTION = { update: { label: "Update", tone: "amber" }, new: { label: "New article", tone: "violet" }, remove: { label: "Remove", tone: "red" }, none: { label: "No change", tone: "neutral" } } as const;
+const ACTION = { update: { label: "Update", tone: "amber" }, new: { label: "New article", tone: "violet" }, remove: { label: "Remove", tone: "orange" }, none: { label: "No change", tone: "neutral" } } as const;
 
 export default function SnChangesPage() {
   return <Suspense><Inner /></Suspense>;
@@ -46,7 +46,7 @@ function Inner() {
               {rows.map((e) => (
                 <button key={e.id} onClick={() => router.replace(`/${bot}/servicenow/changes?event=${e.id}`, { scroll: false })} className={cn("block w-full px-4 py-3 text-left", e.id === open ? "bg-neutral-100" : "hover:bg-subtle")}>
                   <div className="flex items-center gap-2">
-                    <Badge tone={e.kind === "error" ? "red" : e.proposals ? "amber" : "neutral"}>{e.kind === "error" ? "Error" : e.kind === "audit" ? "Comparison" : "Changed"}</Badge>
+                    <Badge tone={e.kind === "error" ? "orange" : e.proposals ? "amber" : "neutral"}>{e.kind === "error" ? "Error" : e.kind === "audit" ? "Comparison" : "Changed"}</Badge>
                     {e.kind === "changed" && <Stat added={e.added} removed={e.removed} />}
                     <span className="flex-1" />
                     <span className="text-xs text-muted">{ago(e.created_at)}</span>
@@ -76,7 +76,7 @@ function EventDetail({ id, bot }: { id: number; bot: string }) {
         <a href={e.link.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-semibold hover:underline">{e.link.title || shortUrl(e.link.url)} <ExternalLink className="size-3.5 text-neutral-400" /></a>
         <p className="text-[13px] text-muted">{e.link.category} · {dateTime(e.created_at)} · {e.trigger === "schedule" ? "scheduled check" : `checked by ${e.actor}`}</p>
         <p className="mt-3 text-[13px]">{e.summary}</p>
-        {e.error && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{e.error}</p>}
+        {e.error && <p className="mt-2 rounded-lg bg-orange-50 px-3 py-2 text-xs text-orange-700">{e.error}</p>}
       </Card>
 
       {!!e.decisions?.length && (

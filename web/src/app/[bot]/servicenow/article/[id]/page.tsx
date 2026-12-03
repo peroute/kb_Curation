@@ -162,7 +162,7 @@ function Inner() {
           )}
 
           {retiring && (
-            <div className="mt-4 flex gap-2 rounded-xl bg-red-50 px-4 py-3 text-[13px] text-red-900">
+            <div className="mt-4 flex gap-2 rounded-xl bg-orange-50 px-4 py-3 text-[13px] text-orange-900">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <span>If you retire it, the next release labels it Retired, so the chatbot can leave it out. It stays in Knowledge base → Retired, and you can restore it.</span>
             </div>
@@ -205,7 +205,7 @@ function Inner() {
           <Field label="Kept up to date by">
             {a.pages.length ? a.pages.map((p) => (
               <a key={p.id} href={p.url} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 truncate hover:underline" title={p.url}>
-                {p.status === "error" && <span className="size-1.5 shrink-0 rounded-full bg-red-500" aria-label="Can't read this page" />}
+                {p.status === "error" && <span className="size-1.5 shrink-0 rounded-full bg-orange-500" aria-label="Can't read this page" />}
                 <span className="truncate">{p.title || shortUrl(p.url)}</span><ExternalLink className="size-3 shrink-0 text-muted" />
               </a>
             )) : <p className="text-muted">No web page linked yet. <Link href={`/${bot}/servicenow/web-pages`} className="underline">Web pages</Link></p>}

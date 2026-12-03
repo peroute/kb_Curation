@@ -89,13 +89,13 @@ export default function SnTodoPage() {
                 const k = a.kind ? KIND_LABEL[a.kind] : KIND_LABEL.import;
                 return <Row key={a.id} href={open(a)} badge={k.label} tone={k.tone} title={a.title} line={a.reason || (a.reviewer ? `Written by ${a.reviewer}` : a.category) || ""} />;
               }} />
-              <Section title="Pending retirement" items={retire} render={(a) => <Row key={a.id} href={open(a)} badge="Retire?" tone="red" title={a.title} line={a.reason || a.category || ""} />} />
+              <Section title="Pending retirement" items={retire} render={(a) => <Row key={a.id} href={open(a)} badge="Retire?" tone="orange" title={a.title} line={a.reason || a.category || ""} />} />
             </>
           )}
 
           <Section title="Needs attention" items={broken} render={(l) => (
             <div key={l.url} className="flex items-center gap-3 px-5 py-3.5">
-              <Badge tone="red">Can&apos;t read page</Badge>
+              <Badge tone="orange">Can&apos;t read page</Badge>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13px] font-medium">{l.title || shortUrl(l.url)}</p>
                 <p className="truncate text-xs text-muted">{l.error}</p>

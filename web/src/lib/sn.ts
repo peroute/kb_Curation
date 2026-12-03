@@ -59,15 +59,15 @@ export const SN_STATE: Record<SnState, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "neutral" },
   review: { label: "In review", tone: "amber" },
   published: { label: "Published", tone: "green" },
-  pending_retirement: { label: "Pending retirement", tone: "red" },
+  pending_retirement: { label: "Pending retirement", tone: "orange" },
   retired: { label: "Retired", tone: "neutral" },
 };
 
-export const KIND_LABEL: Record<SnKind, { label: string; tone: "blue" | "amber" | "violet" | "red" }> = {
+export const KIND_LABEL: Record<SnKind, { label: string; tone: "blue" | "amber" | "violet" | "orange" }> = {
   import: { label: "From ServiceNow", tone: "blue" },
   update: { label: "AI update", tone: "amber" },
   new: { label: "New from link", tone: "violet" },
-  remove: { label: "Retirement suggested", tone: "red" },   // by the AI, a person or ServiceNow
+  remove: { label: "Retirement suggested", tone: "orange" },   // by the AI, a person or ServiceNow
   servicenow: { label: "Changed in ServiceNow", tone: "blue" },
   written: { label: "Written here", tone: "violet" },
   edit: { label: "Edit", tone: "amber" },

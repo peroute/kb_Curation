@@ -127,7 +127,7 @@ export default function UsersPage() {
                         onChange={(e) => patch(u, { is_admin: e.target.checked }, e.target.checked ? `${u.name} is now an admin.` : `${u.name} is no longer an admin.`)} />
                     </td>
                     <td className="px-3 py-2.5">
-                      {!self && <button aria-label={`Delete ${u.name}`} onClick={() => remove(u)} className="rounded-lg p-1.5 text-neutral-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="size-3.5" /></button>}
+                      {!self && <button aria-label={`Delete ${u.name}`} onClick={() => remove(u)} className="rounded-lg p-1.5 text-neutral-400 hover:bg-orange-50 hover:text-orange-600"><Trash2 className="size-3.5" /></button>}
                     </td>
                   </tr>
                 );
@@ -181,7 +181,7 @@ function AddUser({ bots, cats, onClose, onDone }: { bots: Bot[]; cats: Cat[]; on
       <div className="h-4" />
       <label className="flex items-center gap-1.5 text-[13px] font-medium"><input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} /> Admin</label>
       {!isAdmin && <><div className="h-3" /><Label>Access</Label><Access bots={bots} cats={cats} value={grant} onChange={setGrant} /></>}
-      {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
+      {err && <p className="mt-3 text-sm text-orange-600">{err}</p>}
     </Modal>
   );
 }

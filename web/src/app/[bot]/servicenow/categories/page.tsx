@@ -58,7 +58,7 @@ export default function SnCategoriesPage() {
       {cats.data && withArticles.length > 0 && (
         <div className="mb-5 grid grid-cols-3 gap-3">
           <Summary icon={<Link2 className="size-4" />} tone="violet" value={`${watched} of ${withArticles.length}`} label="categories with articles are watched by a link" />
-          <Summary icon={<CheckCircle2 className="size-4" />} tone={errors ? "red" : "green"} value={String(links.length)} label={errors ? `links · ${errors} could not be read` : "links, all readable"} />
+          <Summary icon={<CheckCircle2 className="size-4" />} tone={errors ? "orange" : "green"} value={String(links.length)} label={errors ? `links · ${errors} could not be read` : "links, all readable"} />
           <Summary icon={<Link2Off className="size-4" />} tone="amber" value={String(withArticles.length - watched)} label="categories with articles have no link yet" onClick={() => { setTab("categories"); setView("missing"); }} />
         </div>
       )}
@@ -123,10 +123,10 @@ function CoverageChip({ c, cover }: { c: SnCategory; cover?: Cover }) {
     const busy = c.links.some((l) => l.status === "checking" || l.status === "pending");
     const names = c.links.map((l) => `${l.label || l.title || shortUrl(l.url)}${l.status === "error" ? " (could not be read)" : ""}`).join("\n");
     return (
-      <span title={names} className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium", bad ? "bg-red-50 text-red-700 ring-1 ring-red-200" : "bg-violet-100 text-violet-800")}>
+      <span title={names} className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium", bad ? "bg-orange-50 text-orange-700 ring-1 ring-orange-200" : "bg-violet-100 text-violet-800")}>
         {busy ? <Loader2 className="size-3 animate-spin" /> : bad ? <AlertCircle className="size-3" /> : <Link2 className="size-3" />}
         {plural(c.links.length, "link")}
-        {!busy && <span className={cn("size-1.5 rounded-full", bad ? "bg-red-500" : "bg-emerald-500")} aria-label={bad ? "error" : "watching"} />}
+        {!busy && <span className={cn("size-1.5 rounded-full", bad ? "bg-orange-500" : "bg-emerald-500")} aria-label={bad ? "error" : "watching"} />}
       </span>
     );
   }
@@ -136,8 +136,8 @@ function CoverageChip({ c, cover }: { c: SnCategory; cover?: Cover }) {
   return null;
 }
 
-function Summary({ icon, tone, value, label, onClick }: { icon: React.ReactNode; tone: "violet" | "green" | "red" | "amber"; value: string; label: string; onClick?: () => void }) {
-  const tones = { violet: "bg-violet-50 text-violet-700", green: "bg-emerald-50 text-emerald-700", red: "bg-red-50 text-red-700", amber: "bg-amber-50 text-amber-700" };
+function Summary({ icon, tone, value, label, onClick }: { icon: React.ReactNode; tone: "violet" | "green" | "orange" | "amber"; value: string; label: string; onClick?: () => void }) {
+  const tones = { violet: "bg-violet-50 text-violet-700", green: "bg-emerald-50 text-emerald-700", orange: "bg-orange-50 text-orange-700", amber: "bg-amber-50 text-amber-700" };
   const Tag = onClick ? "button" : "div";
   return (
     <Tag onClick={onClick} className={cn("flex items-center gap-3 rounded-2xl border border-line bg-white p-4 text-left", onClick && "hover:border-neutral-300")}>
@@ -149,7 +149,7 @@ function Summary({ icon, tone, value, label, onClick }: { icon: React.ReactNode;
 
 function LinkStatus({ l }: { l: SnLink }) {
   if (l.status === "checking" || l.status === "pending") return <Badge tone="blue"><Loader2 className="size-3 animate-spin" /> Checking</Badge>;
-  if (l.status === "error") return <Badge tone="red"><AlertCircle className="size-3" /> Error</Badge>;
+  if (l.status === "error") return <Badge tone="orange"><AlertCircle className="size-3" /> Error</Badge>;
   return <Badge tone="green"><CheckCircle2 className="size-3" /> Watching</Badge>;
 }
 
@@ -231,7 +231,7 @@ function CategoryDrawer({ bot, cat, inherited, onClose, onChanged }: { bot: stri
                 </div>
                 <LinkStatus l={l} />
               </div>
-              {l.error && <p className="mt-2 rounded-lg bg-red-50 px-2.5 py-1.5 text-xs text-red-700">{l.error}</p>}
+              {l.error && <p className="mt-2 rounded-lg bg-orange-50 px-2.5 py-1.5 text-xs text-orange-700">{l.error}</p>}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <select className="h-8 rounded-lg border border-line bg-white px-2 text-xs" value={String(l.schedule_hours ?? "")} onChange={(e) => schedule(l, e.target.value)}>
                   {SCHEDULES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
@@ -240,7 +240,7 @@ function CategoryDrawer({ bot, cat, inherited, onClose, onChanged }: { bot: stri
                 <Button size="sm" busy={busy === l.id} disabled={l.status === "checking" || l.status === "pending"} onClick={() => run(l, false)}><RefreshCw className="size-3.5" /> Check now</Button>
                 <Button size="sm" disabled={!l.last_checked_at || l.status === "checking" || l.status === "pending"} onClick={() => run(l, true)} title="Read the whole page and propose fixes for anything the articles get wrong"><Sparkles className="size-3.5" /> Compare articles with page</Button>
                 <span className="flex-1" />
-                <button onClick={() => setConfirmDel(l)} className="rounded-lg p-1.5 text-neutral-400 hover:bg-red-50 hover:text-red-600" aria-label="Remove link"><Trash2 className="size-3.5" /></button>
+                <button onClick={() => setConfirmDel(l)} className="rounded-lg p-1.5 text-neutral-400 hover:bg-orange-50 hover:text-orange-600" aria-label="Remove link"><Trash2 className="size-3.5" /></button>
               </div>
               <p className="mt-2 text-xs text-muted">
                 {l.last_checked_at ? `Checked ${ago(l.last_checked_at)}` : "Not read yet"}
@@ -310,7 +310,7 @@ function AddLink({ bot, cat, articles, onClose, onDone }: { bot: string; cat: Sn
       <select className={inputCls} value={hours} onChange={(e) => setHours(e.target.value)}>
         {SCHEDULES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
       </select>
-      {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
+      {err && <p className="mt-3 text-sm text-orange-600">{err}</p>}
     </Modal>
   );
 }

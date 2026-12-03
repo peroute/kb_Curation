@@ -13,12 +13,12 @@ export function Button({ variant = "secondary", size = "md", busy, className, ch
       {...p}
       disabled={disabled || busy}
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:opacity-50",
+        "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50",
         size === "sm" ? "h-8 px-3 text-[13px]" : "h-9 px-3.5 text-sm",
-        variant === "primary" && "bg-ink text-white hover:bg-neutral-800",
+        variant === "primary" && "bg-brand text-white hover:bg-brand-dark",
         variant === "secondary" && "border border-line bg-white text-ink hover:bg-subtle",
         variant === "ghost" && "text-neutral-600 hover:bg-neutral-100 hover:text-ink",
-        variant === "danger" && "border border-red-200 bg-white text-red-600 hover:bg-red-50",
+        variant === "danger" && "border border-orange-200 bg-white text-orange-700 hover:bg-orange-50",
         className,
       )}
     >
@@ -33,7 +33,7 @@ const TONES = {
   neutral: "bg-neutral-100 text-neutral-700",
   green: "bg-emerald-50 text-emerald-700",
   amber: "bg-amber-50 text-amber-700",
-  red: "bg-red-50 text-red-700",
+  orange: "bg-orange-50 text-orange-700",   // problems: red is the brand color
   blue: "bg-blue-50 text-blue-700",
   violet: "bg-violet-50 text-violet-700",
   outline: "border border-line text-neutral-600",
@@ -51,7 +51,7 @@ export function Badge({ tone = "neutral", children, className, dot }: { tone?: T
 export const STATUS: Record<EntryStatus, { label: string; tone: Tone }> = {
   new: { label: "New", tone: "blue" },
   changed: { label: "Changed on site", tone: "amber" },
-  removal: { label: "Removed from site", tone: "red" },
+  removal: { label: "Removed from site", tone: "orange" },
   approved: { label: "Approved", tone: "green" },
   rejected: { label: "Rejected", tone: "neutral" },
   removed: { label: "Removed", tone: "neutral" },
@@ -62,7 +62,7 @@ export const SnStateBadge = ({ status }: { status: SnState }) => <Badge tone={SN
 export const KIND: Record<string, { label: string; tone: Tone }> = {
   new: { label: "New page", tone: "blue" },
   changed: { label: "Updated", tone: "amber" },
-  removed: { label: "Removed", tone: "red" },
+  removed: { label: "Removed", tone: "orange" },
   restored: { label: "Restored", tone: "green" },
   added: { label: "Added", tone: "green" },
   modified: { label: "Modified", tone: "amber" },
@@ -128,7 +128,7 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
 }
 
 export function ErrorNote({ children }: { children: ReactNode }) {
-  return <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{children}</div>;
+  return <div className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800">{children}</div>;
 }
 
 export function Tabs<T extends string>({ value, onChange, items, className }: { value: T; onChange: (v: T) => void; items: { value: T; label: ReactNode; count?: number }[]; className?: string }) {
@@ -211,7 +211,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="pointer-events-none fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2">
         {list.map((t) => (
-          <div key={t.id} className={cn("rise pointer-events-auto max-w-md rounded-xl px-4 py-2.5 text-sm font-medium shadow-lg", t.bad ? "bg-red-600 text-white" : "bg-ink text-white")}>{t.text}</div>
+          <div key={t.id} className={cn("rise pointer-events-auto max-w-md rounded-xl px-4 py-2.5 text-sm font-medium shadow-lg", t.bad ? "bg-orange-600 text-white" : "bg-ink text-white")}>{t.text}</div>
         ))}
       </div>
     </ToastCtx.Provider>

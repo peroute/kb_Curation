@@ -80,7 +80,7 @@ export default function SnWebPagesPage() {
                   const changed = latest(g.links.map((l) => l.last_changed_at), Math.max);
                   const change = g.links.map((l) => l.last_change).filter((c) => !!c).sort((a, b) => b!.id - a!.id)[0];   // events sit on the link that was checked
                   return (
-                    <tr key={g.url} className={cn("align-top", err && "bg-red-50/40")}>
+                    <tr key={g.url} className={cn("align-top", err && "bg-orange-50/40")}>
                       <td className="max-w-64 py-3 pl-5 pr-4">
                         <p className="truncate font-medium">{title(g)}</p>
                         <p className="truncate text-xs text-muted">{shortUrl(g.url)}</p>
@@ -88,12 +88,12 @@ export default function SnWebPagesPage() {
                       <td className="px-4 py-3"><Chips g={g} admin={admin} call={call} del={del} onAdd={() => setAdding(g)} /></td>
                       <td className="whitespace-nowrap px-4 py-3 text-muted" title={checked ? dateTime(checked) : undefined}>{ago(checked)}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-muted" title={changed ? dateTime(changed) : undefined}>
-                        {!changed ? "—" : change ? <Link href={`/${bot}/servicenow/changes?event=${change.id}`} className="text-ink underline decoration-neutral-300 hover:decoration-ink">{ago(changed)}</Link> : ago(changed)}
+                        {!changed ? "—" : change ? <Link href={`/${bot}/servicenow/changes?event=${change.id}`} className="text-brand-dark underline decoration-brand/30 hover:decoration-brand">{ago(changed)}</Link> : ago(changed)}
                         {change && <span className="tabular-nums"> · <span className="text-emerald-700">+{change.added}</span> <span className="text-red-600">−{change.removed}</span> lines</span>}
                       </td>
                       <td className="px-4 py-3">
                         {busy(g) ? <Badge tone="blue"><Loader2 className="size-3 animate-spin" /> Checking…</Badge>
-                          : err ? <><Badge tone="red">Can&apos;t be read</Badge><p className="mt-1 max-w-56 text-xs text-red-700">{err}</p></>
+                          : err ? <><Badge tone="orange">Can&apos;t be read</Badge><p className="mt-1 max-w-56 text-xs text-orange-700">{err}</p></>
                           : <Badge tone="green">OK</Badge>}
                       </td>
                       <td className="px-4 py-3">
@@ -101,7 +101,7 @@ export default function SnWebPagesPage() {
                           <Button size="sm" disabled={busy(g)} onClick={() => call(() => api(`/api/servicenow/links/${g.links[0].id}/check`, { body: { audit: false } }), "Checking the page now.")}>Check now</Button>
                           <a href={g.url} target="_blank" rel="noreferrer"><Button size="sm" variant="ghost">Open page ↗</Button></a>
                           {admin && err && <Button size="sm" onClick={() => setMoving(g)}>Change address</Button>}
-                          {admin && <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setRemoving(g)}>Remove</Button>}
+                          {admin && <Button size="sm" variant="ghost" className="text-orange-600" onClick={() => setRemoving(g)}>Remove</Button>}
                         </div>
                       </td>
                     </tr>
@@ -174,7 +174,7 @@ function Menu({ g, admin, call, onRemove }: { g: Group; admin: boolean; call: Ca
           </select>
         </label>}
         <a href={g.url} target="_blank" rel="noreferrer" className={item}>Open page ↗</a>
-        {admin && <button onClick={onRemove} className={cn(item, "text-red-600")}>Remove</button>}
+        {admin && <button onClick={onRemove} className={cn(item, "text-orange-600")}>Remove</button>}
       </div>
     </details>
   );
@@ -233,7 +233,7 @@ function AddPage({ bot, cats, group, onClose, onDone }: { bot: string; cats: SnC
         {list.length === 0 && <p className="px-3 py-4 text-center text-[13px] text-muted">No category matches.</p>}
       </div>
       <label className="mt-2 flex items-center gap-2 text-[13px] text-neutral-600"><input type="checkbox" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} /> Show empty categories</label>
-      {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
+      {err && <p className="mt-3 text-sm text-orange-600">{err}</p>}
     </Modal>
   );
 }
@@ -260,7 +260,7 @@ function ChangeAddress({ bot, g, del, onClose, onDone }: { bot: string; g: Group
       <Label>New web address</Label>
       <input autoFocus className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} />
       <p className="mt-2 text-xs text-muted">The page stays on its {plural(g.links.length, "category", "categories")}. The first read only records the new page.</p>
-      {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
+      {err && <p className="mt-3 text-sm text-orange-600">{err}</p>}
     </Modal>
   );
 }
