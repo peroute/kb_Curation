@@ -19,7 +19,7 @@ export type SnArticleDetail = SnArticle & {
   diff?: DiffLine[]; added?: number; removed?: number; diff_base: "approved" | "servicenow" | null;
   link: { id: number; url: string; title: string | null } | null;
   word_diff: WordSeg[] | null; same_as_servicenow: boolean; in_release: number | null;
-  pages: { id: number; url: string; title: string | null; status: SnLinkStatus }[];
+  pages: { id: number; url: string; title: string | null; status: SnLinkStatus; article_id: number | null }[];
   history: { id: number; action: string; actor: string; detail: Record<string, unknown>; created_at: string }[];
 };
 export type SnLink = {

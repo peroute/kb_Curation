@@ -1,11 +1,12 @@
 "use client";
+import { X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, useApi } from "@/lib/api";
 import type { SnArticleDetail, SnCategory } from "@/lib/sn";
 import { Badge, Button, Card, inputCls, Label, useToast } from "./ui";
-import { cn } from "@/lib/utils";
+import { cn, shortUrl } from "@/lib/utils";
 
 /** Create (no `article`) or edit an article: title, category, text and flags. */
 export function ArticleForm({ bot, article, category, from }: { bot: string; article?: SnArticleDetail; category?: number | null; from?: string | null }) {
@@ -24,6 +25,23 @@ export function ArticleForm({ bot, article, category, from }: { bot: string; art
   // `from` (the list the article was opened from) rides along, so the article's ← still goes back there
   const keep = from ? `?from=${encodeURIComponent(from)}` : "";
   const back = article ? `/${bot}/servicenow/article/${article.id}${keep}` : from ?? `/${bot}/servicenow/kb`;
+  const admin = !!useApi<{ is_admin: boolean }>("/api/me").data?.is_admin;   // only admins change web pages (the API checks too)
+  // the web pages pinned to this article; its category's pages are changed in Categories & links
+  const own = article?.pages.filter((p) => p.article_id === article.id) ?? [];
+  const [pages, setPages] = useState(() => own.map((p) => ({ id: p.id as number | null, url: p.url, saved: p.url })));
+  const saveLinks = async () => {
+    const next = [...pages];
+    try {
+      // add new and changed addresses first, so a bad address never costs the old page
+      for (const [i, p] of next.entries()) {
+        if (!p.url.trim() || (p.id && p.url === p.saved)) continue;
+        const l = await api<{ id: number }>(`/api/chatbots/${bot}/servicenow/links`, { body: { category_id: Number(f.category_id), url: p.url.trim(), article_id: article!.id } });
+        next[i] = { id: l.id, url: p.url, saved: p.url };   // marked done, so a retry after a later error doesn't add it twice
+      }
+      const kept = new Set(next.filter((p) => p.url.trim()).map((p) => p.id));
+      for (const p of own) if (!kept.has(p.id)) await api(`/api/servicenow/links/${p.id}`, { method: "DELETE" });
+    } finally { setPages(next); }
+  };
 
   const addFlag = () => {
     const n = newFlag.trim();
@@ -53,6 +71,7 @@ export function ArticleForm({ bot, article, category, from }: { bot: string; art
     try {
       let a = Object.keys(body).length ? await api<SnArticleDetail>(`/api/servicenow/articles/${article.id}`, { method: "PATCH", body }) : article;
       if (send && (a.status === "draft" || a.p_stage === "draft")) a = await api<SnArticleDetail>(`/api/servicenow/articles/${article.id}/send_for_review`, { body: { note: "" } });
+      if (admin) await saveLinks();
       toast(send ? "Saved and sent for review" : "Saved");
       router.push(`/${bot}/servicenow/article/${a.id}${keep}`);
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(null); }
@@ -69,6 +88,24 @@ export function ArticleForm({ bot, article, category, from }: { bot: string; art
             {cats.data?.categories.filter((c) => c.open).map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}
           </select>
         </div>
+        {article && admin && (
+          <div>
+            <Label>Kept up to date by</Label>
+            <div className="space-y-2">
+              {pages.map((p, i) => (
+                <div key={i} className="flex gap-2">
+                  <input className={inputCls} placeholder="https://…" value={p.url} onChange={(e) => setPages(pages.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} />
+                  <Button aria-label="Remove this web page" onClick={() => setPages(pages.filter((_, j) => j !== i))}><X className="size-3.5" /></Button>
+                </div>
+              ))}
+              <Button size="sm" onClick={() => setPages([...pages, { id: null, url: "", saved: "" }])}>+ Add a web page</Button>
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              These pages watch only this article.
+              {own.length < article.pages.length && <> Its category&apos;s pages ({article.pages.filter((p) => p.article_id !== article.id).map((p) => shortUrl(p.url)).join(", ")}) are changed in <Link href={`/${bot}/servicenow/categories`} className="underline">Categories &amp; links</Link>.</>}
+            </p>
+          </div>
+        )}
         <div>
           <Label>Article</Label>
           <textarea className="h-[360px] w-full rounded-[10px] border border-line p-3 font-mono text-[12.5px] leading-relaxed outline-none focus:border-neutral-400" value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} />

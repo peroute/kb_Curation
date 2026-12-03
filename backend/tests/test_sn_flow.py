@@ -365,8 +365,11 @@ def test_detail_has_pages_release_and_word_diff(env, api_client):
     a = published(s, bot, "Fee is $40.", category_id=child.id)
     sn.publish_version(s, bot, "", "Pat")
     sn.edit(s, a, "Pat", content="Fee is $50."); s.commit()
+    s.add(SnLink(chatbot_id=bot.id, category_id=child.id, article_id=a.id, url="https://x.edu/fee")); s.commit()
     d = api_client.get(f"/api/servicenow/articles/{a.id}").json()
-    assert [p["url"] for p in d["pages"]] == ["https://x.edu/refunds"] and d["in_release"] == 1
+    # the category's page, then the page pinned to this article (the edit form lets admins change only that one)
+    assert [(p["url"], p["article_id"]) for p in d["pages"]] == [("https://x.edu/refunds", None), ("https://x.edu/fee", a.id)]
+    assert d["in_release"] == 1
     assert {"t": "+", "s": "50"} in d["word_diff"]
 
 

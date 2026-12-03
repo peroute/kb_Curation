@@ -350,7 +350,7 @@ def _detail(db: Session, a: SnArticle) -> dict:
         c = cats.get(c.parent_id)
     pages = db.scalars(select(SnLink).where(SnLink.chatbot_id == a.chatbot_id, (SnLink.article_id == a.id)
                                             | (SnLink.article_id.is_(None) & SnLink.category_id.in_(up))).order_by(SnLink.id))
-    d["pages"] = [{"id": l.id, "url": l.url, "title": l.title, "status": l.status} for l in pages]
+    d["pages"] = [{"id": l.id, "url": l.url, "title": l.title, "status": l.status, "article_id": l.article_id} for l in pages]
     v = db.scalars(select(SnVersion).where(SnVersion.chatbot_id == a.chatbot_id).order_by(SnVersion.number.desc()).limit(1)).first()
     d["in_release"] = v.number if v and any(i.get("entry_id") == a.id for i in v.items or []) else None
     l = db.get(SnLink, a.p_link_id) if a.p_link_id else None
