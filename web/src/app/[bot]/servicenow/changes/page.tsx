@@ -30,7 +30,7 @@ function Inner() {
 
   return (
     <Page wide>
-      <PageHeader title="Changes" description="Every time a linked page changed (or was compared on request), what changed on the page and what the AI decided for each affected article. Proposals wait in Review." />
+      <PageHeader title="Page changes" description="Every time a linked page changed (or was compared on request), what changed on the page and what the AI decided for each affected article. Proposals wait in Review." />
       {list.error && <ErrorNote>{list.error}</ErrorNote>}
       {!list.data ? (!list.error && <Loading />) : list.data.length === 0 ? (
         <Card><Empty icon={<GitCompareArrows className="size-5" />} title="No page changes yet">Linked pages are read on their schedule. The first read only records the page; changes after that show up here.</Empty></Card>

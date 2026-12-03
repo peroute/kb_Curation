@@ -157,10 +157,9 @@ def _web_pages(db: Session, bot: Chatbot, by: dict[str, SnArticle], cat: dict[st
 
     def page(category: str, url: str, title: str, text: str, status: str = "ok", error: str | None = None) -> SnLink:
         l = SnLink(chatbot_id=bot.id, category_id=cat[category].id, url=url, title=title, text=text, status=status, error=error,
-                   last_checked_at=now(), created_by=ADMIN, created_at=old, content_hash=hashlib.sha256(text.encode()).hexdigest())
+                   last_checked_at=now(), next_run_at=sn.next_slot(now()), created_by=ADMIN, created_at=old, content_hash=hashlib.sha256(text.encode()).hexdigest())
         db.add(l)
         db.flush()
-        l.schedule_hours = None      # after the insert: passed to SnLink() it counts as unset and the default (24 h) applies
         db.add(SnLinkEvent(chatbot_id=bot.id, link_id=l.id, kind="baseline", trigger="manual", actor=ADMIN, created_at=old,
                            summary="First read of the page"))
         sn.record(db, bot.id, "link_added", ADMIN, f"Added the link {url} to “{cat[category].path}”", category=cat[category].path)

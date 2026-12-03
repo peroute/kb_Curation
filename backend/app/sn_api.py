@@ -112,12 +112,12 @@ def overview(bot: Chatbot = Depends(get_bot), cats: set[int] | None = Depends(bo
 
 # ── categories and links ──────────────────────────────────────────────────────
 
-def link_dict(l: SnLink, cats: dict[int, SnCategory], busy: set[int] | None = None) -> dict:
+def link_dict(l: SnLink, cats: dict[int, SnCategory], busy: set[int] | None = None, last: dict | None = None) -> dict:
     c = cats.get(l.category_id)
     return {"id": l.id, "url": l.url, "label": l.label, "title": l.title, "category_id": l.category_id, "category": c.path if c else None,
             "article_id": l.article_id, "schedule_hours": l.schedule_hours, "next_run_at": l.next_run_at, "last_checked_at": l.last_checked_at,
             "last_changed_at": l.last_changed_at, "status": "checking" if busy and l.id in busy else l.status, "error": l.error,
-            "created_by": l.created_by, "created_at": l.created_at}
+            "created_by": l.created_by, "created_at": l.created_at, "last_change": last}
 
 
 @router.get("/api/chatbots/{key}/servicenow/categories")
@@ -162,7 +162,11 @@ def links(bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
     """Every web link of the KB, whatever the user's categories: everyone sees them, only admins change them."""
     cats = cat_map(db, bot.id)
     busy = sn.busy_links()
-    return [link_dict(l, cats, busy) for l in db.scalars(select(SnLink).where(SnLink.chatbot_id == bot.id).order_by(SnLink.id.desc()))]
+    newest = select(func.max(SnLinkEvent.id)).where(SnLinkEvent.chatbot_id == bot.id, SnLinkEvent.kind == "changed").group_by(SnLinkEvent.link_id)
+    last = {lid: {"id": i, "added": a, "removed": r} for lid, i, a, r in db.execute(   # each link's newest change, for the table
+        select(SnLinkEvent.link_id, SnLinkEvent.id, SnLinkEvent.added, SnLinkEvent.removed).where(SnLinkEvent.id.in_(newest)))}
+    return [link_dict(l, cats, busy, last.get(l.id))
+            for l in db.scalars(select(SnLink).where(SnLink.chatbot_id == bot.id).order_by(SnLink.id.desc()))]
 
 
 @router.post("/api/chatbots/{key}/servicenow/links")

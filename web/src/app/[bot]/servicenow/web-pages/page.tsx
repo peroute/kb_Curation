@@ -1,22 +1,28 @@
 "use client";
-import { AlertCircle, Globe, Loader2, MoreHorizontal, Plus, Search, X } from "lucide-react";
+import { Globe, Loader2, Plus, Search, X } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { api, useApi } from "@/lib/api";
 import type { SnCategory, SnLink } from "@/lib/sn";
 import { useBot } from "@/components/shell";
-import { Button, Card, Empty, ErrorNote, inputCls, Label, Loading, Modal, Page, PageHeader, useToast } from "@/components/ui";
-import { cn, plural, shortUrl } from "@/lib/utils";
+import { Badge, Button, Card, Empty, ErrorNote, inputCls, Label, Loading, Modal, Page, PageHeader, useToast } from "@/components/ui";
+import { ago, cn, dateTime, plural, shortUrl } from "@/lib/utils";
 
-const DAY = 24 * 3600 * 1000;
-const SCHEDULES = [{ value: "6", label: "6 hours" }, { value: "12", label: "12 hours" }, { value: "24", label: "Day" }, { value: "168", label: "Week" }, { value: "", label: "Only when I check" }];
+// const DAY = 24 * 3600 * 1000;   // used by the old layout, kept below
+// const SCHEDULES = [{ value: "6", label: "6 hours" }, { value: "12", label: "12 hours" }, { value: "24", label: "Day" }, { value: "168", label: "Week" }, { value: "", label: "Only when I check" }];
 type Group = { url: string; links: SnLink[] };   // one web page = every link with its address, lowest id first
 const title = (g: Group) => g.links.find((l) => l.label)?.label || g.links[0].title || shortUrl(g.url);
 const busy = (g: Group) => g.links.some((l) => l.status === "checking" || l.status === "pending");
+const failed = (g: Group) => g.links.some((l) => l.error);   // the error stays set while a re-check runs
+/** The earliest (Math.min) or newest (Math.max) of some dates, as an ISO string. */
+const latest = (dates: (string | null)[], pick: (...n: number[]) => number) => {
+  const t = dates.filter((d): d is string => !!d).map((d) => new Date(d).getTime());
+  return t.length ? new Date(pick(...t)).toISOString() : null;
+};
 
 export default function SnWebPagesPage() {
   const bot = useBot();
   const toast = useToast();
-  const [now] = useState(() => Date.now());
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState<Group | "new" | null>(null);   // a group = add categories to that page
   const [moving, setMoving] = useState<Group | null>(null);
@@ -29,13 +35,12 @@ export default function SnWebPagesPage() {
   const groups = useMemo(() => {
     const m = new Map<string, SnLink[]>();
     for (const l of [...(links.data ?? [])].sort((a, b) => a.id - b.id)) m.set(l.url, [...(m.get(l.url) ?? []), l]);
-    return [...m].map(([url, ls]) => ({ url, links: ls }));
+    // pages that can't be read first, then by name
+    return [...m].map(([url, ls]) => ({ url, links: ls })).sort((a, b) => Number(!failed(a)) - Number(!failed(b)) || title(a).localeCompare(title(b)));
   }, [links.data]);
-  const problems = groups.filter((g) => g.links.some((l) => l.error));   // the error stays set while a re-check runs
-  const healthy = groups.filter((g) => !problems.includes(g));
-  const checked = healthy.filter((g) => g.links.some((l) => l.last_checked_at && now - new Date(l.last_checked_at).getTime() < DAY)).length;
+  const next = latest((links.data ?? []).map((l) => l.next_run_at), Math.min);
   const ql = q.toLowerCase().trim();
-  const shown = healthy.filter((g) => !ql || [title(g), g.url, ...g.links.map((l) => l.category ?? "")].some((s) => s.toLowerCase().includes(ql)));
+  const shown = groups.filter((g) => !ql || [title(g), g.url, ...g.links.map((l) => l.category ?? "")].some((s) => s.toLowerCase().includes(ql)));
 
   const call = async (fn: () => Promise<unknown>, done?: string) => {
     try {
@@ -44,11 +49,10 @@ export default function SnWebPagesPage() {
     } catch (e) { toast((e as Error).message, true); } finally { links.reload(); }
   };
   const del = (ids: number[]) => Promise.all(ids.map((id) => api(`/api/servicenow/links/${id}`, { method: "DELETE" })));
-  const row = (g: Group) => <Row key={g.url} g={g} admin={admin} call={call} del={del} onAdd={() => setAdding(g)} onRemove={() => setRemoving(g)} />;
 
   return (
     <Page>
-      <PageHeader title="Web pages" description="When one of these pages changes, the AI suggests updates to the articles in its categories."
+      <PageHeader title="Web pages" description="Every page is checked at 12 pm and 3 pm (Lubbock time). When one changes, the AI suggests updates to the articles in its categories."
         actions={admin && cats.data?.categories.length ? <Button variant="primary" onClick={() => setAdding("new")}><Plus className="size-3.5" /> Add a web page</Button> : null} />
       {error && <ErrorNote>{error}</ErrorNote>}
       {!links.data || !cats.data ? (!error && <Loading />) : cats.data.categories.length === 0 ? (
@@ -57,33 +61,56 @@ export default function SnWebPagesPage() {
         <Card><Empty icon={<Globe className="size-5" />} title="No web pages yet" action={admin && <Button variant="primary" onClick={() => setAdding("new")}><Plus className="size-3.5" /> Add a web page</Button>}>Add the pages your articles are based on.</Empty></Card>
       ) : (
         <>
-          {problems.map((g) => (
-            <div key={g.url} className="mb-3 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
-              <AlertCircle className="mt-0.5 size-5 shrink-0 text-red-600" />
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold">{title(g)} can&apos;t be read</p>
-                <p className="truncate text-xs text-muted">{shortUrl(g.url)}</p>
-                <p className="mt-1 text-[13px] text-red-700">{g.links.find((l) => l.error)?.error}</p>
-                <Chips g={g} admin={admin} call={call} del={del} onAdd={() => setAdding(g)} />
-              </div>
-              <a href={g.url} target="_blank" rel="noreferrer"><Button>Open page ↗</Button></a>
-              {admin && <Button onClick={() => setMoving(g)}>Change address</Button>}
-              <Menu g={g} admin={admin} call={call} onRemove={() => setRemoving(g)} />
+          <div className="mb-3 flex items-center gap-4">
+            <div className="relative w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
+              <input className={cn(inputCls, "pl-9")} placeholder="Find a page or category" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
-          ))}
-          {checked > 0 && <p className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-[13px] text-green-800">✓ <b>{plural(checked, "page")}</b> checked in the last 24 hours. All fine.</p>}
-          {healthy.length > 0 && (
-            <>
-              <div className="relative mb-3 w-72">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
-                <input className={cn(inputCls, "pl-9")} placeholder="Find a page or category" value={q} onChange={(e) => setQ(e.target.value)} />
-              </div>
-              <Card className="divide-y divide-line">
-                {shown.map(row)}
-                {shown.length === 0 && <p className="px-5 py-8 text-center text-sm text-muted">No page matches.</p>}
-              </Card>
-            </>
-          )}
+            {next && <p className="text-[13px] text-muted" title={dateTime(next)}>Next check for all pages: <b className="text-ink">{dateTime(next)}</b></p>}
+          </div>
+          <Card className="overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-b border-line bg-subtle text-xs text-muted">
+                <tr>{["Page", "Categories", "Last checked", "Last changed", "Status", ""].map((h) => <th key={h} className="px-4 py-2.5 font-medium first:pl-5">{h}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {shown.map((g) => {
+                  const err = g.links.find((l) => l.error)?.error;
+                  const checked = latest(g.links.map((l) => l.last_checked_at), Math.max);
+                  const changed = latest(g.links.map((l) => l.last_changed_at), Math.max);
+                  const change = g.links.map((l) => l.last_change).filter((c) => !!c).sort((a, b) => b!.id - a!.id)[0];   // events sit on the link that was checked
+                  return (
+                    <tr key={g.url} className={cn("align-top", err && "bg-red-50/40")}>
+                      <td className="max-w-64 py-3 pl-5 pr-4">
+                        <p className="truncate font-medium">{title(g)}</p>
+                        <p className="truncate text-xs text-muted">{shortUrl(g.url)}</p>
+                      </td>
+                      <td className="px-4 py-3"><Chips g={g} admin={admin} call={call} del={del} onAdd={() => setAdding(g)} /></td>
+                      <td className="whitespace-nowrap px-4 py-3 text-muted" title={checked ? dateTime(checked) : undefined}>{ago(checked)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-muted" title={changed ? dateTime(changed) : undefined}>
+                        {!changed ? "—" : change ? <Link href={`/${bot}/servicenow/changes?event=${change.id}`} className="text-ink underline decoration-neutral-300 hover:decoration-ink">{ago(changed)}</Link> : ago(changed)}
+                        {change && <span className="tabular-nums"> · <span className="text-emerald-700">+{change.added}</span> <span className="text-red-600">−{change.removed}</span> lines</span>}
+                      </td>
+                      <td className="px-4 py-3">
+                        {busy(g) ? <Badge tone="blue"><Loader2 className="size-3 animate-spin" /> Checking…</Badge>
+                          : err ? <><Badge tone="red">Can&apos;t be read</Badge><p className="mt-1 max-w-56 text-xs text-red-700">{err}</p></>
+                          : <Badge tone="green">OK</Badge>}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          <Button size="sm" disabled={busy(g)} onClick={() => call(() => api(`/api/servicenow/links/${g.links[0].id}/check`, { body: { audit: false } }), "Checking the page now.")}>Check now</Button>
+                          <a href={g.url} target="_blank" rel="noreferrer"><Button size="sm" variant="ghost">Open page ↗</Button></a>
+                          {admin && err && <Button size="sm" onClick={() => setMoving(g)}>Change address</Button>}
+                          {admin && <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setRemoving(g)}>Remove</Button>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {shown.length === 0 && <p className="px-5 py-8 text-center text-sm text-muted">No page matches.</p>}
+          </Card>
         </>
       )}
       {adding && <AddPage bot={bot} cats={cats.data?.categories ?? []} group={adding === "new" ? null : adding} onClose={() => setAdding(null)} onDone={() => { setAdding(null); links.reload(); }} />}
@@ -99,19 +126,6 @@ export default function SnWebPagesPage() {
 
 type Call = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
 
-function Row({ g, admin, call, del, onAdd, onRemove }: { g: Group; admin: boolean; call: Call; del: (ids: number[]) => Promise<unknown>; onAdd: () => void; onRemove: () => void }) {
-  return (
-    <div className="flex items-start gap-3 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1.5 truncate text-[13px] font-medium">{busy(g) && <Loader2 className="size-3.5 animate-spin text-blue-600" />}{title(g)}</p>
-        <p className="truncate text-xs text-muted">{shortUrl(g.url)}</p>
-        <Chips g={g} admin={admin} call={call} del={del} onAdd={onAdd} />
-      </div>
-      <Menu g={g} admin={admin} call={call} onRemove={onRemove} />
-    </div>
-  );
-}
-
 function Chips({ g, admin, call, del, onAdd }: { g: Group; admin: boolean; call: Call; del: (ids: number[]) => Promise<unknown>; onAdd: () => void }) {
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -123,6 +137,20 @@ function Chips({ g, admin, call, del, onAdd }: { g: Group; admin: boolean; call:
         </span>
       ))}
       {admin && <button onClick={onAdd} className="rounded-full border border-dashed border-line px-2.5 py-0.5 text-xs text-muted hover:text-ink">+ Category</button>}
+    </div>
+  );
+}
+
+/* Replaced by the table above (row buttons instead of the ⋯ menu); kept, not called.
+function Row({ g, admin, call, del, onAdd, onRemove }: { g: Group; admin: boolean; call: Call; del: (ids: number[]) => Promise<unknown>; onAdd: () => void; onRemove: () => void }) {
+  return (
+    <div className="flex items-start gap-3 px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1.5 truncate text-[13px] font-medium">{busy(g) && <Loader2 className="size-3.5 animate-spin text-blue-600" />}{title(g)}</p>
+        <p className="truncate text-xs text-muted">{shortUrl(g.url)}</p>
+        <Chips g={g} admin={admin} call={call} del={del} onAdd={onAdd} />
+      </div>
+      <Menu g={g} admin={admin} call={call} onRemove={onRemove} />
     </div>
   );
 }
@@ -151,6 +179,8 @@ function Menu({ g, admin, call, onRemove }: { g: Group; admin: boolean; call: Ca
     </details>
   );
 }
+
+*/
 
 /** Adds one link per ticked category: for a new page (group = null) or for more categories of an existing one. */
 function AddPage({ bot, cats, group, onClose, onDone }: { bot: string; cats: SnCategory[]; group: Group | null; onClose: () => void; onDone: () => void }) {

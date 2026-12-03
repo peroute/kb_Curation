@@ -10,10 +10,11 @@ import threading
 import time
 import traceback
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, time as clock, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from . import publish, sn_ai
@@ -664,6 +665,7 @@ def check_link(link_id: int, trigger: str = "manual", actor: str = "system", aud
             if link:
                 for l in siblings(db, link):
                     l.status, l.error = "error", f"{type(e).__name__}: {e}"[:500]
+                    _reschedule(l)                            # or the scheduler would retry it every minute
                 db.add(SnLinkEvent(chatbot_id=link.chatbot_id, link_id=link.id, kind="error", trigger=trigger, actor=actor,
                                    error=traceback.format_exc()[-1500:], summary=f"Check failed: {type(e).__name__}"))
                 db.commit()
@@ -673,8 +675,23 @@ def check_link(link_id: int, trigger: str = "manual", actor: str = "system", aud
         db.close()
 
 
+TZ = ZoneInfo("America/Chicago")   # Lubbock
+SLOTS = (12, 15)                     # every linked page is checked at noon and 3 pm, Lubbock time
+
+
+def next_slot(t: datetime) -> datetime:
+    """The first check time strictly after t. Built from the local date, so noon stays noon across daylight saving."""
+    day = t.astimezone(TZ).date()
+    for d in (day, day + timedelta(days=1)):
+        for h in SLOTS:
+            slot = datetime.combine(d, clock(h), tzinfo=TZ)
+            if slot > t:
+                return slot
+    raise AssertionError("unreachable: tomorrow's first slot is always later")
+
+
 def _reschedule(link: SnLink) -> None:
-    link.next_run_at = now() + timedelta(hours=link.schedule_hours) if link.schedule_hours else None
+    link.next_run_at = next_slot(now())     # schedule_hours is no longer used: the times are fixed in SLOTS
 
 
 # ── background worker (separate from the website crawl queue) ─────────────────
@@ -712,7 +729,7 @@ def _worker() -> None:
 
 def due_links(db: Session) -> list[int]:
     """For each web page with a link due, the lowest link id of its group: the scheduler checks each page once."""
-    due = select(SnLink.chatbot_id, SnLink.url).where(SnLink.schedule_hours.is_not(None), SnLink.next_run_at <= now())
+    due = select(SnLink.chatbot_id, SnLink.url).where(SnLink.next_run_at <= now())
     return list(db.scalars(select(func.min(SnLink.id)).where(tuple_(SnLink.chatbot_id, SnLink.url).in_(due))
                            .group_by(SnLink.chatbot_id, SnLink.url)))
 
@@ -739,6 +756,10 @@ def start_background() -> None:
         db.commit()
         for l in db.scalars(select(SnLink).where(SnLink.status == "pending")):
             enqueue(l.id, "manual", "system")
+        nxt = next_slot(now())
+        for l in db.scalars(select(SnLink).where(or_(SnLink.next_run_at.is_(None), SnLink.next_run_at > nxt))):
+            l.next_run_at = nxt                               # links saved as "manual only" or "every week" before the fixed times
+        db.commit()
     finally:
         db.close()
     threading.Thread(target=_worker, daemon=True).start()

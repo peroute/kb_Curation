@@ -42,7 +42,8 @@ def test_seed_fills_every_screen(env) -> None:
         assert s.scalar(select(func.count()).select_from(SnVersion).where(SnVersion.chatbot_id == bot.id)) >= 1
         assert sn.draft(s, bot)["changes"], "something waits for the next release"
         links = s.scalars(select(SnLink).where(SnLink.chatbot_id == bot.id)).all()
-        assert {l.status for l in links} == {"ok", "error"} and all(l.schedule_hours is None for l in links)   # never fetched by itself
+        assert {l.status for l in links} == {"ok", "error"} and all(l.next_run_at is not None for l in links)   # shows the next check
+        assert any(l.last_changed_at for l in links)                                     # the table shows a change date
         assert s.scalar(select(func.count()).select_from(SnLinkEvent).where(SnLinkEvent.chatbot_id == bot.id, SnLinkEvent.kind == "changed"))
         assert s.scalar(select(func.count()).select_from(Activity).where(Activity.chatbot_id == bot.id)) > 5
     names = set(s.scalars(select(User.name)))

@@ -26,6 +26,7 @@ export type SnLink = {
   id: number; url: string; label: string; title: string | null; category_id: number; category: string | null; article_id: number | null;
   schedule_hours: number | null; next_run_at: string | null; last_checked_at: string | null; last_changed_at: string | null;
   status: SnLinkStatus; error: string | null; created_by: string; created_at: string;
+  last_change: { id: number; added: number; removed: number } | null;   // its newest page change, if any
 };
 export type SnCategory = {
   id: number; name: string; path: string; parent_id: number | null; active: boolean; depth: number;

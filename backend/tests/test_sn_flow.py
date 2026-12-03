@@ -1,7 +1,7 @@
 """The knowledge base flow: ServiceNow states, flags, import grouping, review actions and releases."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -417,3 +417,104 @@ def test_removing_one_category_keeps_the_page_history(env, api_client, monkeypat
     assert api_client.delete(f"/api/servicenow/links/{l1_id}").status_code == 200
     s.expire_all()
     assert s.get(SnLinkEvent, ev_id).link_id == l2_id and s.get(SnArticle, a.id).p_link_id == l2_id
+
+
+def test_next_slot():
+    utc = lambda *a: datetime(*a, tzinfo=timezone.utc)
+    assert sn.next_slot(utc(2026, 12, 3, 15, 0)) == utc(2026, 12, 3, 18, 0)    # 9:00 CST -> 12:00 CST
+    assert sn.next_slot(utc(2026, 12, 3, 18, 0)) == utc(2026, 12, 3, 21, 0)    # at noon -> 15:00, never the same slot
+    assert sn.next_slot(utc(2026, 12, 3, 19, 0)) == utc(2026, 12, 3, 21, 0)    # 13:00 -> 15:00
+    assert sn.next_slot(utc(2026, 12, 3, 22, 0)) == utc(2026, 12, 4, 18, 0)    # 16:00 -> next day noon
+    assert sn.next_slot(utc(2026, 7, 1, 15, 0)) == utc(2026, 7, 1, 17, 0)      # summer: 10:00 CDT -> 12:00 CDT
+
+
+@needs_db
+def test_due_links_ignores_schedule_hours(env, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cats = s.query(SnCategory).order_by(SnCategory.id).all()
+    l1 = sn.add_link(s, bot, cats[0].id, "https://x.edu/p", "Pat"); sn.add_link(s, bot, cats[1].id, "https://x.edu/p", "Pat")
+    l3 = sn.add_link(s, bot, cats[0].id, "https://x.edu/q", "Pat")
+    for l in s.query(SnLink): l.schedule_hours, l.next_run_at = None, now() - timedelta(minutes=1)
+    s.commit()
+    assert sorted(sn.due_links(s)) == sorted([l1.id, l3.id])
+
+
+@needs_db
+def test_check_link_schedules_next_slot(env, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cat = s.query(SnCategory).order_by(SnCategory.id).first()
+    l = sn.add_link(s, bot, cat.id, "https://x.edu/p", "Pat")
+    l.schedule_hours = None
+    s.commit()
+    monkeypatch.setattr(sn, "_fetch", lambda url: {"title": "P", "text": "v1", "hash": "h1", "final": url})
+    before = now(); sn.check_link(l.id); after = now(); s.expire_all()
+    assert s.get(SnLink, l.id).next_run_at in {sn.next_slot(before), sn.next_slot(after)}
+    def down(url): raise sn.SnError("down")
+    monkeypatch.setattr(sn, "_fetch", down)
+    sn.check_link(l.id); s.expire_all()
+    got = s.get(SnLink, l.id)
+    assert got.status == "error" and got.next_run_at is not None and got.next_run_at > now()   # retried at the next slot
+
+
+@needs_db
+def test_start_background_schedules_unscheduled_links(env, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cat = s.query(SnCategory).order_by(SnCategory.id).first()
+    l = sn.add_link(s, bot, cat.id, "https://x.edu/p", "Pat")
+    l.schedule_hours, l.next_run_at, l.status = None, None, "ok"
+    s.commit()
+    monkeypatch.setattr(sn.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    sn.start_background(); s.expire_all()
+    got = s.get(SnLink, l.id).next_run_at
+    assert got is not None and got > now()
+
+
+@needs_db
+def test_unexpected_failure_still_schedules_next_slot(env, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cat = s.query(SnCategory).order_by(SnCategory.id).first()
+    l = sn.add_link(s, bot, cat.id, "https://x.edu/p", "Pat")
+    l.next_run_at = now() - timedelta(minutes=1)
+    s.commit()
+    def broken(url): raise ValueError("bad page")             # not an HTTP or SnError: lands in the catch-all
+    monkeypatch.setattr(sn, "_fetch", broken)
+    sn.check_link(l.id); s.expire_all()
+    got = s.get(SnLink, l.id)
+    assert got.status == "error" and got.next_run_at > now()   # not re-run every minute by the scheduler
+
+
+@needs_db
+def test_start_background_moves_old_intervals_onto_fixed_times(env, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cat = s.query(SnCategory).order_by(SnCategory.id).first()
+    l = sn.add_link(s, bot, cat.id, "https://x.edu/p", "Pat")
+    l.schedule_hours, l.next_run_at, l.status = 168, now() + timedelta(days=7), "ok"   # an old "every week" link
+    s.commit()
+    monkeypatch.setattr(sn.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    sn.start_background(); s.expire_all()
+    assert s.get(SnLink, l.id).next_run_at <= sn.next_slot(now())
+
+
+@needs_db
+def test_links_carry_last_change(env, api_client, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cats = s.query(SnCategory).order_by(SnCategory.id).all()
+    l1 = sn.add_link(s, bot, cats[0].id, "https://x.edu/p", "Pat"); l2 = sn.add_link(s, bot, cats[0].id, "https://x.edu/q", "Pat")
+    ev = lambda kind, a=0, r=0: SnLinkEvent(chatbot_id=bot.id, link_id=l1.id, kind=kind, added=a, removed=r)
+    old, new, err = ev("changed", 1, 1), ev("changed", 3, 1), ev("error")      # the error is newest but is not a change
+    s.add(old); s.flush(); s.add(new); s.flush(); s.add(err); s.commit()
+    got = {l["id"]: l["last_change"] for l in api_client.get("/api/chatbots/k12/servicenow/links").json()}
+    assert got[l1.id] == {"id": new.id, "added": 3, "removed": 1}
+    assert got[l2.id] is None
