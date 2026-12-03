@@ -1,7 +1,7 @@
 "use client";
 import { AlertTriangle, Archive, Check, ExternalLink, MoreHorizontal, Pencil, RotateCcw, Send, Trash2, Undo2 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Suspense, useState } from "react";
 import { api, useApi } from "@/lib/api";
 import type { SnArticle, SnArticleDetail } from "@/lib/sn";
@@ -10,6 +10,10 @@ import { Rich } from "@/components/rich";
 import { WordDiff } from "@/components/word-diff";
 import { Badge, Button, Card, ErrorNote, inputCls, Loading, Page, SnStateBadge, Tabs, useToast } from "@/components/ui";
 import { cn, dateTime, shortUrl } from "@/lib/utils";
+import { useFrom } from "@/lib/url-state";
+
+// the ← label for each list page an article can be opened from
+const BACK: Record<string, string> = { "/servicenow": "To do", "/servicenow/kb": "Knowledge base", "/servicenow/categories": "Categories & links", "/servicenow/changes": "Page changes", "/history": "History" };
 
 type Action = "send_for_review" | "publish" | "send_back" | "discard" | "suggest_retire" | "keep" | "retire" | "restore";
 type View = "changes" | "new" | "old" | "servicenow";
@@ -37,7 +41,11 @@ export default function SnArticlePage() {
 function Inner() {
   const bot = useBot();
   const id = Number(useParams<{ id: string }>().id);
-  const fromTodo = useSearchParams().get("from") === "todo";
+  // the ← goes back to the exact list view the article was opened from, filters included
+  const from = useFrom(bot);
+  const fromPath = from?.split("?")[0].slice(bot.length + 1);
+  const fromTodo = fromPath === "/servicenow";
+  const keep = from ? `?from=${encodeURIComponent(from)}` : "";
   const router = useRouter();
   const toast = useToast();
   const { data: a, error, setData } = useApi<SnArticleDetail>(`/api/servicenow/articles/${id}`);
@@ -59,13 +67,13 @@ function Inner() {
       const fresh = (await api<{ articles: SnArticle[] }>(queueUrl)).articles.map((x) => x.id);
       const pos = fresh.indexOf(id);
       const n = pos >= 0 ? fresh[pos + 1] : fresh.find((x) => ids.indexOf(x) > idx);
-      if (n) return router.push(`/${bot}/servicenow/article/${n}?from=todo`);
+      if (n) return router.push(`/${bot}/servicenow/article/${n}${keep}`);
       toast(fresh.some((x) => x !== id) ? "That was the last item in To do." : "All caught up");
-      router.push(`/${bot}/servicenow`);
+      router.push(from ?? `/${bot}/servicenow`);
     } catch (e) { toast((e as Error).message, true); }
   };
 
-  if (error) return <Page><ErrorNote>{error}</ErrorNote><Link href={`/${bot}/servicenow/kb`} className="text-sm underline">Back to Knowledge base</Link></Page>;
+  if (error) return <Page><ErrorNote>{error}</ErrorNote><Link href={`/${bot}/servicenow/kb`} className="text-sm underline">← Knowledge base</Link></Page>;
   if (!a) return <Page><Loading /></Page>;
 
   const act = async (action: Action) => {
@@ -116,9 +124,9 @@ function Inner() {
   return (
     <Page wide>
       <div className="mb-4 flex items-center gap-2 text-[13px] text-muted">
-        {fromTodo ? <Link href={`/${bot}/servicenow`} className="hover:text-ink">← To do</Link> : (
+        {from ? <Link href={from} className="hover:text-ink">← {BACK[fromPath!] ?? "Back"}</Link> : (
           <span className="min-w-0 truncate">
-            <Link href={`/${bot}/servicenow/kb`} className="hover:text-ink">Knowledge base</Link>
+            <Link href={`/${bot}/servicenow/kb`} className="hover:text-ink">← Knowledge base</Link>
             {(a.category ?? "").split(" > ").filter(Boolean).map((c) => <span key={c}> / {c}</span>)}
             <span className="text-ink"> / {a.title}</span>
           </span>
@@ -132,7 +140,7 @@ function Inner() {
         <div className="min-w-0">
           <div className="flex items-start gap-3">
             <h1 className="flex-1 text-xl font-semibold tracking-tight">{a.title}</h1>
-            {!retiring && a.status !== "retired" && <Link href={`/${bot}/servicenow/article/${a.id}/edit`}><Button><Pencil className="size-3.5" /> Edit</Button></Link>}
+            {!retiring && a.status !== "retired" && <Link href={`/${bot}/servicenow/article/${a.id}/edit${keep}`}><Button><Pencil className="size-3.5" /> Edit</Button></Link>}
             {((a.status === "published" && !a.p_stage) || a.kb_url) && (
               <details className="relative">
                 <summary aria-label="More" className="flex h-9 cursor-pointer list-none items-center rounded-[10px] border border-line bg-white px-2.5 hover:bg-subtle"><MoreHorizontal className="size-4" /></summary>

@@ -8,7 +8,7 @@ import { Badge, Button, Card, inputCls, Label, useToast } from "./ui";
 import { cn } from "@/lib/utils";
 
 /** Create (no `article`) or edit an article: title, category, text and flags. */
-export function ArticleForm({ bot, article, category }: { bot: string; article?: SnArticleDetail; category?: number | null }) {
+export function ArticleForm({ bot, article, category, from }: { bot: string; article?: SnArticleDetail; category?: number | null; from?: string | null }) {
   const router = useRouter();
   const toast = useToast();
   const cats = useApi<{ categories: SnCategory[] }>(`/api/chatbots/${bot}/servicenow/categories`);
@@ -21,7 +21,9 @@ export function ArticleForm({ bot, article, category }: { bot: string; article?:
   const published = article?.status === "published";
   // a draft article, or a published one whose change would be (or is) a draft, can be sent for review straight away
   const canSend = !!article && (article.status === "draft" || (published && article.p_stage !== "review"));
-  const back = article ? `/${bot}/servicenow/article/${article.id}` : `/${bot}/servicenow/kb`;
+  // `from` (the list the article was opened from) rides along, so the article's ← still goes back there
+  const keep = from ? `?from=${encodeURIComponent(from)}` : "";
+  const back = article ? `/${bot}/servicenow/article/${article.id}${keep}` : from ?? `/${bot}/servicenow/kb`;
 
   const addFlag = () => {
     const n = newFlag.trim();
@@ -36,7 +38,7 @@ export function ArticleForm({ bot, article, category }: { bot: string; article?:
         body: { title: f.title, content: f.content, category_id: f.category_id ? Number(f.category_id) : null, flags: f.flags, review },
       });
       toast(review ? "Sent for review" : "Saved as a draft");
-      router.push(`/${bot}/servicenow/article/${a.id}`);
+      router.push(`/${bot}/servicenow/article/${a.id}${keep}`);
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(null); }
   };
   const save = async (send: boolean) => {
@@ -52,7 +54,7 @@ export function ArticleForm({ bot, article, category }: { bot: string; article?:
       let a = Object.keys(body).length ? await api<SnArticleDetail>(`/api/servicenow/articles/${article.id}`, { method: "PATCH", body }) : article;
       if (send && (a.status === "draft" || a.p_stage === "draft")) a = await api<SnArticleDetail>(`/api/servicenow/articles/${article.id}/send_for_review`, { body: { note: "" } });
       toast(send ? "Saved and sent for review" : "Saved");
-      router.push(`/${bot}/servicenow/article/${a.id}`);
+      router.push(`/${bot}/servicenow/article/${a.id}${keep}`);
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(null); }
   };
 

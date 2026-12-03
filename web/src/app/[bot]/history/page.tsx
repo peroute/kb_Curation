@@ -1,11 +1,12 @@
 "use client";
 import { BookOpenCheck, Globe, History, ListChecks } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useApi } from "@/lib/api";
 import { useBot } from "@/components/shell";
 import { Card, Empty, ErrorNote, Loading, Page, PageHeader, Tabs } from "@/components/ui";
 import { cn } from "@/lib/utils";
+import { useHere, useUrlState } from "@/lib/url-state";
 
 type Item = { id: number; action: string; actor: string; summary: string; detail: { urls?: string[]; note?: string; article_id?: number }; created_at: string };
 type Tab = "decisions" | "releases" | "pages" | "";
@@ -18,8 +19,13 @@ const GROUP = {
 const groupOf = (action: string) => Object.values(GROUP).find((g) => (g.actions as readonly string[]).includes(action));
 
 export default function HistoryPage() {
+  return <Suspense><Inner /></Suspense>;
+}
+
+function Inner() {
   const bot = useBot();
-  const [tab, setTab] = useState<Tab>("decisions");
+  const here = useHere();
+  const [tab, setTab] = useUrlState<Tab>("tab", "decisions");
   const [limit, setLimit] = useState(200);
   const filter = tab ? `&actions=${GROUP[tab].actions.join(",")}` : "";
   const { data, error } = useApi<{ actions: Record<string, number>; items: Item[] }>(`/api/chatbots/${bot}/activity?limit=${limit}${filter}`, 15000);
@@ -58,7 +64,7 @@ export default function HistoryPage() {
                       <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg", G?.color ?? "bg-neutral-100 text-neutral-600")}><Icon className="size-3.5" /></span>
                       <div className="min-w-0 flex-1">
                         {i.detail.article_id
-                          ? <Link href={`/${bot}/servicenow/article/${i.detail.article_id}`} className="text-[13px] text-neutral-800 hover:underline">{i.summary}</Link>
+                          ? <Link href={`/${bot}/servicenow/article/${i.detail.article_id}?${here}`} className="text-[13px] text-neutral-800 hover:underline">{i.summary}</Link>
                           : <p className="text-[13px] text-neutral-800">{i.summary}</p>}
                         {i.detail.note && <p className="mt-0.5 text-xs italic text-muted">“{i.detail.note}”</p>}
                         {i.detail.urls && i.detail.urls.length > 1 && (

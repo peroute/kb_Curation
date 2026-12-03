@@ -1,12 +1,13 @@
 "use client";
 import { AlertCircle, CheckCircle2, ChevronRight, CornerLeftUp, ExternalLink, FolderTree, Link2, Link2Off, Loader2, Plus, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { api, useApi } from "@/lib/api";
 import type { SnArticle, SnCategory, SnLink } from "@/lib/sn";
 import { useBot } from "@/components/shell";
 import { Badge, Button, Card, Drawer, Empty, ErrorNote, inputCls, Label, Loading, Modal, Page, PageHeader, Tabs, useToast, SnStateBadge } from "@/components/ui";
 import { ago, cn, dateTime, plural, shortUrl } from "@/lib/utils";
+import { useHere, useUrlState } from "@/lib/url-state";
 
 type Cats = { categories: SnCategory[]; uncategorized: { total: number; waiting: number } };
 const SCHEDULES: { value: string; label: string }[] = [
@@ -16,12 +17,21 @@ const SCHEDULES: { value: string; label: string }[] = [
 const every = (h: number | null) => SCHEDULES.find((s) => s.value === String(h ?? ""))?.label ?? `Every ${h} hours`;
 
 export default function SnCategoriesPage() {
+  return <Suspense><Inner /></Suspense>;
+}
+
+function Inner() {
   const bot = useBot();
-  const [tab, setTab] = useState<"categories" | "links">("categories");
-  const [q, setQ] = useState("");
-  const [open, setOpen] = useState<number | null>(null);
-  const [hideEmpty, setHideEmpty] = useState(false);
-  const [view, setView] = useState<"all" | "watched" | "missing">("all");
+  const [tab, setTab] = useUrlState<"categories" | "links">("tab", "categories");
+  const [q, setQ] = useUrlState("q");
+  // the open category is in the URL too: its panel lists the articles, so coming back reopens it
+  const [openId, setOpenId] = useUrlState("open");
+  const open = Number(openId) || null;
+  const setOpen = (id: number | null) => setOpenId(id ? String(id) : "");
+  const [empty, setEmpty] = useUrlState("hide_empty");
+  const hideEmpty = empty === "1";
+  const setHideEmpty = (on: boolean) => setEmpty(on ? "1" : "");
+  const [view, setView] = useUrlState<"all" | "watched" | "missing">("view", "all");
   const cats = useApi<Cats>(`/api/chatbots/${bot}/servicenow/categories`, 10000);
   const all = useMemo(() => cats.data?.categories ?? [], [cats.data]);
   const links = all.flatMap((c) => c.links);
@@ -173,6 +183,7 @@ function LinkTable({ links, onOpen }: { links: SnLink[]; onOpen: (categoryId: nu
 
 function CategoryDrawer({ bot, cat, inherited, onClose, onChanged }: { bot: string; cat: SnCategory; inherited?: Cover; onClose: () => void; onChanged: () => void }) {
   const toast = useToast();
+  const here = useHere();
   const arts = useApi<{ total: number; articles: SnArticle[] }>(`/api/chatbots/${bot}/servicenow/articles?status=draft,review,published,pending_retirement&category=${cat.id}&limit=500`);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
@@ -256,7 +267,7 @@ function CategoryDrawer({ bot, cat, inherited, onClose, onChanged }: { bot: stri
       {!arts.data ? <Loading /> : arts.data.articles.length === 0 ? <p className="text-[13px] text-muted">No articles in this category.</p> : (
         <div className="divide-y divide-line rounded-xl border border-line">
           {arts.data.articles.map((a) => (
-            <Link key={a.id} href={`/${bot}/servicenow/article/${a.id}`} className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-subtle">
+            <Link key={a.id} href={`/${bot}/servicenow/article/${a.id}?${here}`} className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-subtle">
               <span className="w-20 shrink-0 font-mono text-[11px] text-muted">{a.number ?? "new"}</span>
               <span className="min-w-0 flex-1 truncate text-[13px]">{a.title}</span>
               {a.category !== cat.path && <span className="max-w-40 shrink-0 truncate text-[11px] text-muted">{a.category?.split(" > ").at(-1)}</span>}

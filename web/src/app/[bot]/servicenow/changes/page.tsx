@@ -1,7 +1,6 @@
 "use client";
 import { ExternalLink, GitCompareArrows, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useApi } from "@/lib/api";
 import type { SnEvent } from "@/lib/sn";
@@ -9,6 +8,7 @@ import { useBot } from "@/components/shell";
 import { DiffView } from "@/components/diff";
 import { Badge, Card, Empty, ErrorNote, Loading, Page, PageHeader, Stat, Tabs } from "@/components/ui";
 import { ago, cn, dateTime, shortUrl } from "@/lib/utils";
+import { useHere, useUrlState } from "@/lib/url-state";
 
 type Filter = "all" | "proposals" | "errors";
 const ACTION = { update: { label: "Update", tone: "amber" }, new: { label: "New article", tone: "violet" }, remove: { label: "Remove", tone: "orange" }, none: { label: "No change", tone: "neutral" } } as const;
@@ -19,10 +19,9 @@ export default function SnChangesPage() {
 
 function Inner() {
   const bot = useBot();
-  const router = useRouter();
-  const params = useSearchParams();
-  const eventId = Number(params.get("event")) || null;
-  const [filter, setFilter] = useState<Filter>("all");
+  const [event, setEvent] = useUrlState("event");
+  const eventId = Number(event) || null;
+  const [filter, setFilter] = useUrlState<Filter>("filter", "all");
   const [limit, setLimit] = useState(100);
   const list = useApi<SnEvent[]>(`/api/chatbots/${bot}/servicenow/events?limit=${limit}`, 20000);
   const rows = (list.data ?? []).filter((e) => filter === "all" || (filter === "proposals" ? e.proposals > 0 : e.kind === "error"));
@@ -44,7 +43,7 @@ function Inner() {
             ]} />
             <Card className="divide-y divide-line overflow-hidden">
               {rows.map((e) => (
-                <button key={e.id} onClick={() => router.replace(`/${bot}/servicenow/changes?event=${e.id}`, { scroll: false })} className={cn("block w-full px-4 py-3 text-left", e.id === open ? "bg-neutral-100" : "hover:bg-subtle")}>
+                <button key={e.id} onClick={() => setEvent(String(e.id))} className={cn("block w-full px-4 py-3 text-left", e.id === open ? "bg-neutral-100" : "hover:bg-subtle")}>
                   <div className="flex items-center gap-2">
                     <Badge tone={e.kind === "error" ? "orange" : e.proposals ? "amber" : "neutral"}>{e.kind === "error" ? "Error" : e.kind === "audit" ? "Comparison" : "Changed"}</Badge>
                     {e.kind === "changed" && <Stat added={e.added} removed={e.removed} />}
@@ -67,6 +66,7 @@ function Inner() {
 }
 
 function EventDetail({ id, bot }: { id: number; bot: string }) {
+  const here = useHere();
   const { data: e, error } = useApi<SnEvent>(`/api/servicenow/events/${id}`);
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!e) return <Loading />;
@@ -90,7 +90,7 @@ function EventDetail({ id, bot }: { id: number; bot: string }) {
                   <Badge tone={A.tone}>{A.label}</Badge>
                   <div className="min-w-0 flex-1 text-[13px]">
                     {d.article_id && d.result === "proposed"
-                      ? <Link href={`/${bot}/servicenow/article/${d.article_id}`} className="font-medium hover:underline">{d.title}</Link>
+                      ? <Link href={`/${bot}/servicenow/article/${d.article_id}?${here}`} className="font-medium hover:underline">{d.title}</Link>
                       : <p className="font-medium">{d.title}</p>}
                     {d.reason && <p className="mt-0.5 text-muted">{d.reason}</p>}
                     {d.result && d.result !== "proposed" && d.action !== "none" && <p className="mt-0.5 text-xs text-amber-700">Not applied: {d.result}</p>}

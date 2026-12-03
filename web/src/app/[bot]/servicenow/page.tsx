@@ -1,22 +1,28 @@
 "use client";
 import { CheckCircle2, ChevronRight, Library, Search } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useApi, type Change } from "@/lib/api";
 import { KIND_LABEL, type SnArticle, type SnKind, type SnLink, type SnOverview } from "@/lib/sn";
 import { useBot } from "@/components/shell";
 import { Badge, Button, Card, Empty, ErrorNote, inputCls, Loading, Page, PageHeader, type Tone } from "@/components/ui";
 import { cn, shortUrl } from "@/lib/utils";
+import { useHere, useUrlState } from "@/lib/url-state";
 
 type Draft = { base_version: number | null; next_version: number; changes: Change[] };
 const DAY = 24 * 3600 * 1000;
 
 export default function SnTodoPage() {
+  return <Suspense><Inner /></Suspense>;
+}
+
+function Inner() {
   const bot = useBot();
+  const here = useHere();
   const [now] = useState(() => Date.now());
-  const [q, setQ] = useState("");
-  const [type, setType] = useState("");
-  const [cat, setCat] = useState("");
+  const [q, setQ] = useUrlState("q");
+  const [type, setType] = useUrlState("type");
+  const [cat, setCat] = useUrlState("category");
   const o = useApi<SnOverview>(`/api/chatbots/${bot}/servicenow/overview`, 15000);
   const queue = useApi<{ total: number; articles: SnArticle[] }>(`/api/chatbots/${bot}/servicenow/articles?status=queue&limit=500`, 15000);
   const releases = o.data?.releases;   // admins only
@@ -39,7 +45,7 @@ export default function SnTodoPage() {
   const checked = new Set((links.data ?? []).filter((l) => l.last_checked_at && now - new Date(l.last_checked_at).getTime() < DAY).map((l) => l.url)).size;
   const changes = draft.data?.changes ?? [];
   const last = o.data?.published;
-  const open = (a: SnArticle) => `/${bot}/servicenow/article/${a.id}?from=todo`;
+  const open = (a: SnArticle) => `/${bot}/servicenow/article/${a.id}?${here}`;
 
   return (
     <Page>
