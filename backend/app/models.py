@@ -383,3 +383,73 @@ class SnAsset(Base):
     content_type: Mapped[str] = mapped_column(String(80))
     size: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(TS, default=now)
+
+
+# ── Chatbot KB: what the chatbot itself answers from, fed by published KB Curation articles ──────────────────────
+
+class CbCategory(Base):
+    """A category of the chatbot's knowledge base, linked to the KB Curation (ServiceNow) categories it follows."""
+    __tablename__ = "cb_categories"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chatbot_id: Mapped[int] = mapped_column(ForeignKey("chatbots.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(10), default="curation")   # curation: mirrors a KB Curation category | document: a group from the chatbot document
+    sn_category_ids: Mapped[list] = mapped_column(JSONB, default=list)    # sn_categories ids it follows (their subcategories too)
+    linked_by: Mapped[str] = mapped_column(String(80), default="system")  # who set the links last: "AI", "Title match" or a person
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(TS, default=now)
+
+
+class CbEntry(Base):
+    """One piece of the chatbot's knowledge base. title/content is what the chatbot KB says today; p_* is a change
+    waiting for a reviewer (an update or removal of this entry, or a new entry that is not live yet)."""
+    __tablename__ = "cb_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chatbot_id: Mapped[int] = mapped_column(ForeignKey("chatbots.id", ondelete="CASCADE"), index=True)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("cb_categories.id", ondelete="SET NULL"), index=True)
+    sn_article_id: Mapped[int | None] = mapped_column(ForeignKey("sn_articles.id", ondelete="SET NULL"), index=True)   # the KB Curation article it follows
+    match: Mapped[str | None] = mapped_column(String(10))            # how it was linked: exact | close | person | new
+    status: Mapped[str] = mapped_column(String(10), default="live", index=True)   # live | proposed (new, not live yet) | removed | declined
+    title: Mapped[str | None] = mapped_column(Text)
+    content: Mapped[str | None] = mapped_column(Text)
+    doc_content: Mapped[str | None] = mapped_column(Text)            # the text as it was in the chatbot document, for reference
+    synced_title: Mapped[str | None] = mapped_column(Text)           # the article's published text this entry last caught up with
+    synced_content: Mapped[str | None] = mapped_column(Text)
+    p_kind: Mapped[str | None] = mapped_column(String(10))           # update | new | remove
+    p_title: Mapped[str | None] = mapped_column(Text)
+    p_content: Mapped[str | None] = mapped_column(Text)
+    p_reason: Mapped[str | None] = mapped_column(Text)
+    p_source_title: Mapped[str | None] = mapped_column(Text)         # the article text the proposal was made from
+    p_source_content: Mapped[str | None] = mapped_column(Text)
+    p_edited: Mapped[bool] = mapped_column(Boolean, default=False)
+    detected_at: Mapped[datetime | None] = mapped_column(TS)
+    reviewer: Mapped[str | None] = mapped_column(String(80))
+    reviewed_at: Mapped[datetime | None] = mapped_column(TS)
+    revision: Mapped[int] = mapped_column(Integer, default=0)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(TS, default=now)
+    updated_at: Mapped[datetime] = mapped_column(TS, default=now, onupdate=now)
+
+
+class CbEntryEvent(Base):
+    __tablename__ = "cb_entry_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("cb_entries.id", ondelete="CASCADE"), index=True)
+    action: Mapped[str] = mapped_column(String(24))
+    actor: Mapped[str] = mapped_column(String(80), default="system")
+    detail: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(TS, default=now)
+
+
+class CbVersion(Base):
+    """A published snapshot of the chatbot KB. Kept in the app; nothing is sent to the live chatbot yet."""
+    __tablename__ = "cb_versions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chatbot_id: Mapped[int] = mapped_column(ForeignKey("chatbots.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(80), default="unknown")
+    stats: Mapped[dict] = mapped_column(JSONB, default=dict)
+    items: Mapped[list] = mapped_column(JSONB, default=list)
+    changes: Mapped[list] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = mapped_column(TS, default=now)

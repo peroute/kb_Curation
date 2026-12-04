@@ -1,5 +1,5 @@
 "use client";
-import { BookOpenCheck, ChartColumn, Check, ChevronDown, ChevronsUpDown, GitCompareArrows, Globe, History, Info, ListChecks, LogOut, Plus, Settings, UserRound, Users } from "lucide-react";
+import { BookOpenCheck, ChartColumn, Check, ChevronDown, ChevronsUpDown, GitCompareArrows, Globe, History, Info, Link2, ListChecks, LogOut, Plus, Rocket, Settings, UserRound, Users, Bot as BotIcon } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -7,9 +7,9 @@ import { api, useApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button, inputCls, Label, Modal, useToast } from "./ui";
 
-type Bot = { key: string; name: string; description: string; waiting: number; sn_waiting?: number };
+type Bot = { key: string; name: string; description: string; waiting: number; sn_waiting?: number; cb_waiting?: number };
 
-const NAV: { group?: string; items: { href: string; label: string; icon: typeof Globe; badge?: "web" | "sn"; exact?: boolean }[] }[] = [
+const NAV: { group?: string; items: { href: string; label: string; icon: typeof Globe; badge?: "web" | "sn" | "cb"; exact?: boolean }[] }[] = [
   // Previous architecture, hidden for now:
   /*
   { items: [{ href: "", label: "Overview", icon: LayoutDashboard }] },
@@ -35,6 +35,13 @@ const NAV: { group?: string; items: { href: string; label: string; icon: typeof 
     { href: "/servicenow/changes", label: "Page changes", icon: GitCompareArrows },
     { href: "/history", label: "History", icon: History },
     { href: "/servicenow/insights", label: "Insights", icon: ChartColumn },
+  ] },
+  // The chatbot's own knowledge base, fed by articles published above
+  { group: "Chatbot", items: [
+    { href: "/chatbot", label: "Chatbot KB", icon: BotIcon, exact: true },
+    { href: "/chatbot/review", label: "Review", icon: ListChecks, badge: "cb" },
+    { href: "/chatbot/links", label: "Categories and links", icon: Link2 },
+    { href: "/chatbot/publish", label: "Publish", icon: Rocket },
   ] },
 ];
 
@@ -115,7 +122,7 @@ export function Shell({ children }: { children: ReactNode }) {
               {g.items.map((it) => {
                 const href = `/${bot}${it.href}`;
                 const active = it.href === "" || it.exact ? path === href : path.startsWith(href);
-                const count = it.badge === "web" ? current?.waiting : it.badge === "sn" ? current?.sn_waiting : 0;
+                const count = it.badge === "web" ? current?.waiting : it.badge === "sn" ? current?.sn_waiting : it.badge === "cb" ? current?.cb_waiting : 0;
                 return (
                   <Link key={it.href} href={href} className={cn("mb-0.5 flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors", active ? NAV_ON : NAV_OFF)}>
                     <it.icon className="size-4" strokeWidth={1.8} />

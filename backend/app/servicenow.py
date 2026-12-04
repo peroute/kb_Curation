@@ -5,6 +5,7 @@ live knowledge, and a later change or removal waits as a proposal on top of it u
 """
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 import time
@@ -404,6 +405,17 @@ def _acted(db: Session, a: SnArticle, actor: str, action: str, **detail) -> None
     log(db, a, action, actor, **detail)
 
 
+def _to_chatbot(db: Session, a: SnArticle, actor: str) -> None:
+    """Tell the Chatbot section that this article's published text or state changed: it proposes the matching change
+    to the chatbot KB for a reviewer there. A problem on that side must never stop the action here."""
+    from . import chatbot_kb
+    try:
+        with db.begin_nested():
+            chatbot_kb.article_changed(db, a, actor)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("Chatbot KB: could not propose a change for article %s", a.id)
+
+
 def send_for_review(db: Session, a: SnArticle, actor: str, note: str = "") -> None:
     if a.status == "draft":
         a.status = "review"
@@ -424,6 +436,7 @@ def publish_article(db: Session, a: SnArticle, actor: str, note: str = "") -> No
     a.status, a.revision = "published", a.revision + 1
     clear_proposal(a)
     _acted(db, a, actor, "published", note=note, revision=a.revision, **old)
+    _to_chatbot(db, a, actor)
 
 
 def send_back(db: Session, a: SnArticle, actor: str, note: str = "") -> None:
@@ -470,6 +483,7 @@ def retire(db: Session, a: SnArticle, actor: str, note: str = "") -> None:
         raise SnError("Only an article pending retirement can be retired.")
     a.status = "retired"
     _acted(db, a, actor, "retired", note=note)
+    _to_chatbot(db, a, actor)
 
 
 def restore(db: Session, a: SnArticle, actor: str, note: str = "") -> None:
