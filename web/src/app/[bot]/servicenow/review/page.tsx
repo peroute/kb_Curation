@@ -249,7 +249,7 @@ function Detail({ id, bot, cats, onDecided, onChanged }: { id: number; bot: stri
         <SnStateBadge status={a.status} />
         {a.status === "published" && a.p_stage && <Badge tone="amber">Change in {a.p_stage}</Badge>}
         {k && <Badge tone={k.tone}>{k.label}</Badge>}
-        {a.flags.map((f) => <Badge key={f} tone={f === "Internal only" ? "red" : "outline"}>{f}</Badge>)}
+        {a.flags.map((f) => <Badge key={f} tone={f === "Internal only" ? "violet" : "outline"}>{f}</Badge>)}
       </div>
       <h2 className="text-xl font-semibold tracking-tight">{a.title}</h2>
       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
@@ -277,7 +277,7 @@ function Detail({ id, bot, cats, onDecided, onChanged }: { id: number; bot: stri
           <input className={inputCls} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
           <select className={inputCls} value={draft.category_id} onChange={(e) => setDraft({ ...draft, category_id: e.target.value })}>
             <option value="">Uncategorized</option>
-            {cats.map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}
+            {cats.filter((c) => c.open).map((c) => <option key={c.id} value={c.id}>{c.path}</option>)}
           </select>
           <textarea className="h-[420px] w-full rounded-[10px] border border-line p-3 font-mono text-[12.5px] leading-relaxed outline-none focus:border-neutral-400" value={draft.content} onChange={(e) => setDraft({ ...draft, content: e.target.value })} />
           <p className="text-xs text-muted">One item per line: “## ” headings, “- ” bullets, “1. ” steps, “a | b” table rows, [text](url) links. Keep image lines as they are.</p>

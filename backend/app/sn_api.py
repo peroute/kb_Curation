@@ -11,12 +11,12 @@ from pydantic import BaseModel
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from . import docgen, servicenow as sn, sn_ai
+from . import docgen, insights as insights_mod, servicenow as sn, sn_ai
 from .config import DATA_DIR, PUBLIC_API_BASE, SN_IMPORT_TOKEN, SN_MODEL
 from .db import get_db
 from .diffing import line_diff, word_diff
 from .models import Activity, Chatbot, SnArticle, SnArticleEvent, SnAsset, SnCategory, SnLink, SnLinkEvent, SnVersion, User, now
-from .users import actor, can_open, current_user, owned
+from .users import actor, allowed_cats, article_in, current_user, fits, require_admin
 
 router = APIRouter(dependencies=[Depends(current_user)])   # every ServiceNow screen needs a signed-in reviewer
 public = APIRouter()   # image files linked from published exports, and the import guarded by its own token
@@ -26,9 +26,26 @@ IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp"
 
 def get_bot(key: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> Chatbot:
     bot = db.scalar(select(Chatbot).where(Chatbot.key == key))
-    if not bot or not can_open(user, bot.id):
+    if not bot or allowed_cats(db, user, bot.id) == set():   # no category picked in this KB: no access
         raise HTTPException(404, "Chatbot not found")
     return bot
+
+
+def bot_cats(bot: Chatbot = Depends(get_bot), user: User = Depends(current_user), db: Session = Depends(get_db)) -> set[int] | None:
+    """The categories of this KB the user may open: None for all of it (see users.allowed_cats)."""
+    return allowed_cats(db, user, bot.id)
+
+
+def release_bot(bot: Chatbot = Depends(get_bot), user: User = Depends(current_user)) -> Chatbot:
+    """The KB, for releases: only admins may see or make them."""
+    if not user.is_admin:
+        raise HTTPException(403, "Only admins can see releases.")
+    return bot
+
+
+def mine_or_403(cats: set[int] | None, category_id: int | None) -> None:
+    if not fits(cats, category_id):
+        raise HTTPException(403, "Choose one of your categories.")
 
 
 def guard(fn, *a, **kw):
@@ -64,46 +81,64 @@ def cat_map(db: Session, bot_id: int) -> dict[int, SnCategory]:
 # ── overview ──────────────────────────────────────────────────────────────────
 
 @router.get("/api/chatbots/{key}/servicenow/overview")
-def overview(bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
-    st = dict(db.execute(select(SnArticle.status, func.count()).where(SnArticle.chatbot_id == bot.id).group_by(SnArticle.status)).all())
-    kinds = dict(db.execute(select(SnArticle.p_kind, func.count()).where(SnArticle.chatbot_id == bot.id, sn.todo_clause())
+def overview(bot: Chatbot = Depends(get_bot), cats: set[int] | None = Depends(bot_cats), user: User = Depends(current_user),
+             db: Session = Depends(get_db)):
+    st = dict(db.execute(select(SnArticle.status, func.count()).where(SnArticle.chatbot_id == bot.id, article_in(cats))
+                         .group_by(SnArticle.status)).all())
+    kinds = dict(db.execute(select(SnArticle.p_kind, func.count()).where(SnArticle.chatbot_id == bot.id, sn.todo_clause(), article_in(cats))
                             .group_by(SnArticle.p_kind)).all())
     links = dict(db.execute(select(SnLink.status, func.count()).where(SnLink.chatbot_id == bot.id).group_by(SnLink.status)).all())
     imp = db.scalar(select(Activity).where(Activity.chatbot_id == bot.id, Activity.area == "servicenow", Activity.action == "import")
                     .order_by(Activity.id.desc()).limit(1))
-    v = sn.latest(db, bot)
-    d = sn.draft(db, bot)
+    releases = bool(user.is_admin)                     # releases are for admins only
+    v = sn.latest(db, bot) if releases else None
+    d = sn.draft(db, bot) if releases else {"counts": {}, "changes": []}
     recent = db.execute(select(SnLinkEvent, SnLink).join(SnLink, SnLink.id == SnLinkEvent.link_id)
-                        .where(SnLinkEvent.chatbot_id == bot.id, SnLinkEvent.kind != "baseline").order_by(SnLinkEvent.id.desc()).limit(8)).all()
-    cats = cat_map(db, bot.id)
-    return {
+                        .where(SnLinkEvent.chatbot_id == bot.id, SnLinkEvent.kind != "baseline")
+                        .order_by(SnLinkEvent.id.desc()).limit(8)).all()
+    every = cat_map(db, bot.id)
+    return {"releases": releases,
         "imported": bool(imp), "import": {"at": imp.created_at, "by": imp.actor, **(imp.detail or {}),
                                           "articles": db.scalar(select(func.count()).select_from(SnArticle).where(
-                                              SnArticle.chatbot_id == bot.id, SnArticle.sys_id.is_not(None)))} if imp else None,
+                                              SnArticle.chatbot_id == bot.id, SnArticle.sys_id.is_not(None), article_in(cats)))} if imp else None,
         "articles": {s: st.get(s, 0) for s in sn.STATES},
         "waiting": sum(kinds.values()), "waiting_by_kind": {k or "import": n for k, n in kinds.items()},
-        "live": st.get("published", 0), "categories": len(cats),
+        "live": st.get("published", 0), "categories": sum(fits(cats, i) for i in every),
         "links": {"total": sum(links.values()), "error": links.get("error", 0), "checking": links.get("checking", 0) + links.get("pending", 0)},
         "published": version_dict(v) if v else None, "unpublished": d["counts"], "unpublished_total": len(d["changes"]),
-        "recent": [event_dict(e, l, cats) for e, l in recent], "ai": sn_ai.enabled(), "model": SN_MODEL,
+        "recent": [event_dict(e, l, every) for e, l in recent], "ai": sn_ai.enabled(), "model": SN_MODEL,
     }
+
+
+@router.get("/api/chatbots/{key}/servicenow/insights")
+def insights(weeks: int = 12, bot: Chatbot = Depends(get_bot), cats: set[int] | None = Depends(bot_cats),
+             user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The Insights page: knowledge base health, review pace, web pages and AI suggestions (scoped like everything else)."""
+    return insights_mod.insights(db, bot, cats, weeks=min(max(weeks, 4), 52), releases=bool(user.is_admin))
 
 
 # ── categories and links ──────────────────────────────────────────────────────
 
-def link_dict(l: SnLink, cats: dict[int, SnCategory], busy: set[int] | None = None) -> dict:
+def link_dict(l: SnLink, cats: dict[int, SnCategory], busy: set[int] | None = None, last: dict | None = None) -> dict:
     c = cats.get(l.category_id)
     return {"id": l.id, "url": l.url, "label": l.label, "title": l.title, "category_id": l.category_id, "category": c.path if c else None,
             "article_id": l.article_id, "schedule_hours": l.schedule_hours, "next_run_at": l.next_run_at, "last_checked_at": l.last_checked_at,
             "last_changed_at": l.last_changed_at, "status": "checking" if busy and l.id in busy else l.status, "error": l.error,
-            "created_by": l.created_by, "created_at": l.created_at}
+            "created_by": l.created_by, "created_at": l.created_at, "last_change": last}
 
 
 @router.get("/api/chatbots/{key}/servicenow/categories")
-def categories(bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
-    cats = cat_map(db, bot.id)
+def categories(bot: Chatbot = Depends(get_bot), mine: set[int] | None = Depends(bot_cats), db: Session = Depends(get_db)):
+    every = cat_map(db, bot.id)
+    cats = {i: c for i, c in every.items() if fits(mine, i)}
+    shown_ids = set(cats)
+    for c in cats.values():   # their parents too, as folders (open: False), or the tree has no way down to them
+        p = every.get(c.parent_id)
+        while p and p.id not in shown_ids:
+            shown_ids.add(p.id)
+            p = every.get(p.parent_id)
     counts: dict[int | None, dict] = {}
-    for a in db.scalars(select(SnArticle).where(SnArticle.chatbot_id == bot.id, SnArticle.status != "retired")):
+    for a in db.scalars(select(SnArticle).where(SnArticle.chatbot_id == bot.id, SnArticle.status != "retired", article_in(mine))):
         cid = shown(a)["category_id"]
         c = counts.setdefault(cid, {"total": 0, "waiting": 0, "published": 0})
         c["total"] += 1
@@ -113,8 +148,8 @@ def categories(bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
     busy = sn.busy_links()
     for l in db.scalars(select(SnLink).where(SnLink.chatbot_id == bot.id).order_by(SnLink.id)):
         links.setdefault(l.category_id, []).append(link_dict(l, cats, busy))
-    rows = sorted(cats.values(), key=lambda c: c.position)
-    return {"categories": [{"id": c.id, "name": c.name, "path": c.path, "parent_id": c.parent_id, "active": c.active,
+    rows = sorted((every[i] for i in shown_ids), key=lambda c: c.position)
+    return {"categories": [{"id": c.id, "name": c.name, "path": c.path, "parent_id": c.parent_id, "open": c.id in cats, "active": c.active,
                             "depth": c.path.count(" > "), **counts.get(c.id, {"total": 0, "waiting": 0, "published": 0}),
                             "links": links.get(c.id, [])} for c in rows],
             "uncategorized": counts.get(None, {"total": 0, "waiting": 0, "published": 0})}
@@ -131,13 +166,19 @@ class LinkIn(BaseModel):
 
 @router.get("/api/chatbots/{key}/servicenow/links")
 def links(bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
+    """Every web link of the KB, whatever the user's categories: everyone sees them, only admins change them."""
     cats = cat_map(db, bot.id)
     busy = sn.busy_links()
-    return [link_dict(l, cats, busy) for l in db.scalars(select(SnLink).where(SnLink.chatbot_id == bot.id).order_by(SnLink.id.desc()))]
+    newest = select(func.max(SnLinkEvent.id)).where(SnLinkEvent.chatbot_id == bot.id, SnLinkEvent.kind == "changed").group_by(SnLinkEvent.link_id)
+    last = {lid: {"id": i, "added": a, "removed": r} for lid, i, a, r in db.execute(   # each link's newest change, for the table
+        select(SnLinkEvent.link_id, SnLinkEvent.id, SnLinkEvent.added, SnLinkEvent.removed).where(SnLinkEvent.id.in_(newest)))}
+    return [link_dict(l, cats, busy, last.get(l.id))
+            for l in db.scalars(select(SnLink).where(SnLink.chatbot_id == bot.id).order_by(SnLink.id.desc()))]
 
 
 @router.post("/api/chatbots/{key}/servicenow/links")
-def add_link(b: LinkIn, bot: Chatbot = Depends(get_bot), who: str = Depends(actor), db: Session = Depends(get_db)):
+def add_link(b: LinkIn, bot: Chatbot = Depends(get_bot), _: User = Depends(require_admin), who: str = Depends(actor),
+             db: Session = Depends(get_db)):
     if not b.category_id:
         raise HTTPException(400, "Choose a category for the link.")
     hours = b.schedule_hours if b.set_schedule else 24
@@ -148,14 +189,14 @@ def add_link(b: LinkIn, bot: Chatbot = Depends(get_bot), who: str = Depends(acto
 
 
 def _link(db: Session, lid: int, user: User) -> SnLink:
-    l = owned(db, SnLink, lid, user)
-    if not l:
+    l = db.get(SnLink, lid)
+    if not l or allowed_cats(db, user, l.chatbot_id) == set():   # needs only the KB: web links are visible to all
         raise HTTPException(404, "Link not found")
     return l
 
 
 @router.patch("/api/servicenow/links/{lid}")
-def update_link(lid: int, b: LinkIn, user: User = Depends(current_user), who: str = Depends(actor), db: Session = Depends(get_db)):
+def update_link(lid: int, b: LinkIn, user: User = Depends(require_admin), who: str = Depends(actor), db: Session = Depends(get_db)):
     l = _link(db, lid, user)
     if b.label is not None:
         l.label = b.label.strip()[:120]
@@ -170,8 +211,8 @@ def update_link(lid: int, b: LinkIn, user: User = Depends(current_user), who: st
 
 
 @router.delete("/api/servicenow/links/{lid}")
-def delete_link(lid: int, user: User = Depends(current_user), who: str = Depends(actor), db: Session = Depends(get_db)):
-    l = owned(db, SnLink, lid, user)
+def delete_link(lid: int, _: User = Depends(require_admin), who: str = Depends(actor), db: Session = Depends(get_db)):
+    l = db.get(SnLink, lid)
     if l:
         sn.record(db, l.chatbot_id, "link_removed", who, f"Removed the link {l.url}")
         heir = next((x for x in sn.siblings(db, l) if x.id != l.id), None)
@@ -221,23 +262,25 @@ def events(limit: int = 100, include_baseline: bool = False, bot: Chatbot = Depe
 
 @router.get("/api/servicenow/events/{eid}")
 def event_detail(eid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    e = owned(db, SnLinkEvent, eid, user)
-    if not e:
+    e = db.get(SnLinkEvent, eid)
+    l = db.get(SnLink, e.link_id) if e else None
+    if not l or allowed_cats(db, user, e.chatbot_id) == set():   # needs only the KB: web links are visible to all
         raise HTTPException(404, "Not found")
-    return event_dict(e, db.get(SnLink, e.link_id), cat_map(db, e.chatbot_id), full=True)
+    return event_dict(e, l, cat_map(db, e.chatbot_id), full=True)
 
 
 # ── articles and review ───────────────────────────────────────────────────────
 
 @router.get("/api/chatbots/{key}/servicenow/articles")
 def articles(status: str = "queue", category: int | None = None, sub: bool = True, q: str | None = None, flag: str | None = None,
-             kind: str | None = None, offset: int = 0, limit: int = 200, bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
+             kind: str | None = None, offset: int = 0, limit: int = 200, bot: Chatbot = Depends(get_bot), mine: set[int] | None = Depends(bot_cats),
+             db: Session = Depends(get_db)):
     cats = cat_map(db, bot.id)
     want = set(sn.descendants(db, category) if sub else [category]) if category else None
     ql = (q or "").lower().strip()
     out, total = [], 0
     which = sn.todo_clause() if status == "queue" else SnArticle.status.in_(status.split(","))
-    rows = db.scalars(select(SnArticle).where(SnArticle.chatbot_id == bot.id, which).order_by(SnArticle.id)).all()
+    rows = db.scalars(select(SnArticle).where(SnArticle.chatbot_id == bot.id, which, article_in(mine)).order_by(SnArticle.id)).all()
     rows = sorted(rows, key=lambda a: ((cats[shown(a)["category_id"]].position if shown(a)["category_id"] in cats else 99999), a.number or "~", a.id))
     for a in rows:
         s = shown(a)
@@ -258,16 +301,18 @@ def articles(status: str = "queue", category: int | None = None, sub: bool = Tru
 
 
 @router.get("/api/chatbots/{key}/servicenow/review-summary")
-def review_summary(bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
-    st = dict(db.execute(select(SnArticle.status, func.count()).where(SnArticle.chatbot_id == bot.id).group_by(SnArticle.status)).all())
+def review_summary(bot: Chatbot = Depends(get_bot), mine: set[int] | None = Depends(bot_cats), user: User = Depends(current_user),
+                   db: Session = Depends(get_db)):
+    st = dict(db.execute(select(SnArticle.status, func.count()).where(SnArticle.chatbot_id == bot.id, article_in(mine))
+                         .group_by(SnArticle.status)).all())
     flags: dict[str, int] = {}
     kinds: dict[str, int] = {}
-    for a in db.scalars(select(SnArticle).where(SnArticle.chatbot_id == bot.id)):
+    for a in db.scalars(select(SnArticle).where(SnArticle.chatbot_id == bot.id, article_in(mine))):
         for f in a.labels or []:
             flags[f] = flags.get(f, 0) + 1
         if sn.in_todo(a):
             kinds[a.p_kind or "import"] = kinds.get(a.p_kind or "import", 0) + 1
-    return {"status": {s: st.get(s, 0) for s in sn.STATES}, "todo": sum(kinds.values()),
+    return {"releases": bool(user.is_admin), "status": {s: st.get(s, 0) for s in sn.STATES}, "todo": sum(kinds.values()),
             "flags": sorted(flags.items(), key=lambda x: -x[1]), "kinds": kinds}
 
 
@@ -277,8 +322,8 @@ def flags(bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
 
 
 def _article(db: Session, aid: int, user: User) -> SnArticle:
-    a = owned(db, SnArticle, aid, user)
-    if not a:
+    a = db.get(SnArticle, aid)
+    if not a or not fits(allowed_cats(db, user, a.chatbot_id), a.category_id, a.p_category_id):
         raise HTTPException(404, "Article not found")
     return a
 
@@ -312,7 +357,7 @@ def _detail(db: Session, a: SnArticle) -> dict:
         c = cats.get(c.parent_id)
     pages = db.scalars(select(SnLink).where(SnLink.chatbot_id == a.chatbot_id, (SnLink.article_id == a.id)
                                             | (SnLink.article_id.is_(None) & SnLink.category_id.in_(up))).order_by(SnLink.id))
-    d["pages"] = [{"id": l.id, "url": l.url, "title": l.title, "status": l.status} for l in pages]
+    d["pages"] = [{"id": l.id, "url": l.url, "title": l.title, "status": l.status, "article_id": l.article_id} for l in pages]
     v = db.scalars(select(SnVersion).where(SnVersion.chatbot_id == a.chatbot_id).order_by(SnVersion.number.desc()).limit(1)).first()
     d["in_release"] = v.number if v and any(i.get("entry_id") == a.id for i in v.items or []) else None
     l = db.get(SnLink, a.p_link_id) if a.p_link_id else None
@@ -337,6 +382,8 @@ class ArticleIn(BaseModel):
 @router.patch("/api/servicenow/articles/{aid}")
 def edit_article(aid: int, b: ArticleIn, user: User = Depends(current_user), who: str = Depends(actor), db: Session = Depends(get_db)):
     a = _article(db, aid, user)
+    if b.category_id is not None:
+        mine_or_403(allowed_cats(db, user, a.chatbot_id), b.category_id)
     if (b.title, b.content, b.category_id) != (None, None, None):
         guard(sn.edit, db, a, who, title=b.title, content=b.content, category_id=b.category_id)
     if b.flags is not None:
@@ -355,7 +402,9 @@ class NewArticleIn(BaseModel):
 
 
 @router.post("/api/chatbots/{key}/servicenow/articles")
-def create_article(b: NewArticleIn, bot: Chatbot = Depends(get_bot), who: str = Depends(actor), db: Session = Depends(get_db)):
+def create_article(b: NewArticleIn, bot: Chatbot = Depends(get_bot), mine: set[int] | None = Depends(bot_cats), who: str = Depends(actor),
+                   db: Session = Depends(get_db)):
+    mine_or_403(mine, b.category_id)
     a = guard(sn.create_article, db, bot, who, title=b.title, content=b.content, category_id=b.category_id, flags=b.flags, review=b.review)
     sn.record(db, bot.id, "created", who, f"Created “{a.p_title}”" + (" and sent it for review" if b.review else " as a draft"), article_id=a.id)
     db.commit()
@@ -389,12 +438,13 @@ class BulkIn(BaseModel):
 
 
 @router.post("/api/chatbots/{key}/servicenow/articles/bulk")
-def bulk(b: BulkIn, bot: Chatbot = Depends(get_bot), who: str = Depends(actor), db: Session = Depends(get_db)):
+def bulk(b: BulkIn, bot: Chatbot = Depends(get_bot), mine: set[int] | None = Depends(bot_cats), who: str = Depends(actor),
+         db: Session = Depends(get_db)):
     if b.action not in ("publish", "send_back"):
         raise HTTPException(400, "The action must be publish or send_back.")
     fn = sn.ACTIONS[b.action]
     done, skipped = 0, []
-    for a in db.scalars(select(SnArticle).where(SnArticle.chatbot_id == bot.id, SnArticle.id.in_(b.ids[:1000]))):
+    for a in db.scalars(select(SnArticle).where(SnArticle.chatbot_id == bot.id, SnArticle.id.in_(b.ids[:1000]), article_in(mine))):
         try:
             fn(db, a, who)
             done += 1
@@ -417,7 +467,7 @@ def version_dict(v: SnVersion, full: bool = False) -> dict:
 
 
 @router.get("/api/chatbots/{key}/servicenow/draft")
-def draft(bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
+def draft(bot: Chatbot = Depends(release_bot), db: Session = Depends(get_db)):
     return sn.draft(db, bot)
 
 
@@ -426,12 +476,12 @@ class PublishIn(BaseModel):
 
 
 @router.post("/api/chatbots/{key}/servicenow/publish")
-def do_publish(b: PublishIn, bot: Chatbot = Depends(get_bot), who: str = Depends(actor), db: Session = Depends(get_db)):
+def do_publish(b: PublishIn, bot: Chatbot = Depends(release_bot), who: str = Depends(actor), db: Session = Depends(get_db)):
     return version_dict(guard(sn.publish_version, db, bot, b.note, who))
 
 
 @router.get("/api/chatbots/{key}/servicenow/versions")
-def versions(bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
+def versions(bot: Chatbot = Depends(release_bot), db: Session = Depends(get_db)):
     return [version_dict(v) for v in db.scalars(select(SnVersion).where(SnVersion.chatbot_id == bot.id).order_by(SnVersion.number.desc()))]
 
 
@@ -443,7 +493,7 @@ def _version(db: Session, bot: Chatbot, number: int | None) -> SnVersion:
 
 
 @router.get("/api/chatbots/{key}/servicenow/versions/{number}")
-def version_detail(number: int, bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
+def version_detail(number: int, bot: Chatbot = Depends(release_bot), db: Session = Depends(get_db)):
     return version_dict(_version(db, bot, number), full=True)
 
 
@@ -456,7 +506,7 @@ def _for_export(items: list[dict], base: str) -> list[dict]:
 
 @router.get("/api/chatbots/{key}/servicenow/export")
 def export(request: Request, format: str = "json", version: int | None = None, scope: str = "published",
-           bot: Chatbot = Depends(get_bot), db: Session = Depends(get_db)):
+           bot: Chatbot = Depends(release_bot), db: Session = Depends(get_db)):
     """scope=published: a published version. scope=everything: right now, approved articles plus those not reviewed
     yet, each labelled with its ServiceNow state and whether it was reviewed here, for a chatbot that filters."""
     base = PUBLIC_API_BASE.rstrip("/") or str(request.base_url).rstrip("/")

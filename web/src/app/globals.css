@@ -7,12 +7,15 @@
   --color-line: #ebebeb;
   --color-subtle: #f7f7f7;
   --color-muted: #6b6b6b;
+  --color-brand: #cc0000;        /* TTU scarlet: buttons, active menu, links. Problems use orange, not red. */
+  --color-brand-dark: #a30000;
+  --color-brand-soft: #fdecec;
 }
 
 html, body { height: 100%; }
-body { background: #fff; color: #0a0a0a; font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+body { background: #fafafa; color: #0a0a0a; font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 * { border-color: #ebebeb; }
-::selection { background: #0a0a0a; color: #fff; }
+::selection { background: #cc0000; color: #fff; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 .scroll-thin { scrollbar-width: thin; scrollbar-color: #dcdcdc transparent; }

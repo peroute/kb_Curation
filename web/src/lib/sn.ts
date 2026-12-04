@@ -19,16 +19,18 @@ export type SnArticleDetail = SnArticle & {
   diff?: DiffLine[]; added?: number; removed?: number; diff_base: "approved" | "servicenow" | null;
   link: { id: number; url: string; title: string | null } | null;
   word_diff: WordSeg[] | null; same_as_servicenow: boolean; in_release: number | null;
-  pages: { id: number; url: string; title: string | null; status: SnLinkStatus }[];
+  pages: { id: number; url: string; title: string | null; status: SnLinkStatus; article_id: number | null }[];
   history: { id: number; action: string; actor: string; detail: Record<string, unknown>; created_at: string }[];
 };
 export type SnLink = {
   id: number; url: string; label: string; title: string | null; category_id: number; category: string | null; article_id: number | null;
   schedule_hours: number | null; next_run_at: string | null; last_checked_at: string | null; last_changed_at: string | null;
   status: SnLinkStatus; error: string | null; created_by: string; created_at: string;
+  last_change: { id: number; added: number; removed: number } | null;   // its newest page change, if any
 };
 export type SnCategory = {
   id: number; name: string; path: string; parent_id: number | null; active: boolean; depth: number;
+  open: boolean;   // false: only a folder on the way to the user's categories; nothing can be added to it
   total: number; waiting: number; published: number; links: SnLink[];
 };
 export type SnDecision = { action: "update" | "remove" | "new" | "none"; article_id?: number; title: string; reason: string; result?: string };
@@ -45,6 +47,7 @@ export type SnVersion = {
   changes?: Change[];
 };
 export type SnOverview = {
+  releases: boolean;   // true for admins: only they see releases
   imported: boolean; import: { at: string; by: string; articles: number; categories?: number } | null;
   articles: Record<SnState, number>; waiting: number; waiting_by_kind: Record<string, number>; live: number; categories: number;
   links: { total: number; error: number; checking: number };
@@ -56,16 +59,36 @@ export const SN_STATE: Record<SnState, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "neutral" },
   review: { label: "In review", tone: "amber" },
   published: { label: "Published", tone: "green" },
-  pending_retirement: { label: "Pending retirement", tone: "red" },
+  pending_retirement: { label: "Pending retirement", tone: "orange" },
   retired: { label: "Retired", tone: "neutral" },
 };
 
-export const KIND_LABEL: Record<SnKind, { label: string; tone: "blue" | "amber" | "violet" | "red" }> = {
+export const KIND_LABEL: Record<SnKind, { label: string; tone: "blue" | "amber" | "violet" | "orange" }> = {
   import: { label: "From ServiceNow", tone: "blue" },
   update: { label: "AI update", tone: "amber" },
   new: { label: "New from link", tone: "violet" },
-  remove: { label: "Retirement suggested", tone: "red" },   // by the AI, a person or ServiceNow
+  remove: { label: "Retirement suggested", tone: "orange" },   // by the AI, a person or ServiceNow
   servicenow: { label: "Changed in ServiceNow", tone: "blue" },
   written: { label: "Written here", tone: "violet" },
   edit: { label: "Edit", tone: "amber" },
+};
+
+/** GET /api/chatbots/{key}/servicenow/insights (see backend/app/insights.py). */
+export type SnInsights = {
+  generated_at: string; weeks: number; since: string;
+  articles: Record<SnState, number>; total: number; live: number; internal: number;
+  stale: { days: number; count: number; oldest: { id: number; title: string; days: number }[] };
+  todo: { total: number; kinds: Partial<Record<SnKind, number>>; ages: { label: string; count: number }[];
+          oldest: { id: number; title: string; days: number; kind: SnKind }[] };
+  decisions: { total: number; by_week: { week: string; published: number; sent_back: number; retired: number }[];
+               people: { name: string; count: number }[] };
+  ai: { suggested: number; accepted: number; rejected: number; waiting: number; accept_rate: number | null; median_hours: number | null };
+  pages: { total: number; ok: number; error: number; pending: number; checks: { changed: number; reviewed: number; error: number };
+           last_checked: string | null; broken: { id: number; url: string; title: string; status: SnLinkStatus; error: string | null; failures: number }[] };
+  coverage: { live: number; covered: number; gaps: { category_id: number; category: string; articles: number }[] };
+  releases: null | {
+    latest: { number: number; at: string; by: string; days: number } | null; unreleased: number;
+    unreleased_counts: { added?: number; modified?: number; removed?: number };
+    recent: { number: number; at: string; by: string; note: string; stats: { added?: number; modified?: number; removed?: number; total?: number } }[];
+  };
 };

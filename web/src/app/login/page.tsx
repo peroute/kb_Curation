@@ -57,7 +57,7 @@ export default function LoginPage() {
         <div aria-hidden className="pointer-events-none absolute -right-32 -top-32 size-[420px] rounded-full bg-white/[0.04]" />
         <div aria-hidden className="pointer-events-none absolute -bottom-40 -left-24 size-[360px] rounded-full bg-white/[0.03]" />
         <div className="relative flex items-center gap-2.5">
-          <div className="flex size-9 items-center justify-center rounded-xl bg-white text-ink"><BookOpenCheck className="size-5" /></div>
+          <div className="flex size-9 items-center justify-center rounded-xl bg-brand text-white"><BookOpenCheck className="size-5" /></div>
           <span className="text-lg font-semibold tracking-tight">KB Curation</span>
         </div>
         <div className="relative my-10 max-w-md lg:my-0">
@@ -103,7 +103,7 @@ export default function LoginPage() {
             </div>
 
             {err && (
-              <div role="alert" className="flex gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] text-red-700">
+              <div role="alert" className="flex gap-2 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2.5 text-[13px] text-orange-700">
                 <AlertCircle className="mt-0.5 size-4 shrink-0" /><span>{err}</span>
               </div>
             )}

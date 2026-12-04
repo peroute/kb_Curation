@@ -13,16 +13,16 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from . import categorize, docgen, gdocs, pipeline, publish, review, scope, servicenow, sn_api
+from . import categorize, cb_api, chatbot_kb, docgen, gdocs, pipeline, publish, review, scope, servicenow, sn_api
 from .config import DATA_DIR, EXTRA_ORIGINS, OPENAI_API_KEY, WEB_ORIGIN
 from .crawler import canon
 from .db import Base, SessionLocal, engine, get_db
 from .diffing import line_diff
 from .pipeline import record
 from .models import (Activity, Category, Chatbot, Comment, CrawlRun, Entry, EntryEvent, KbVersion, LoginSession, Page, PageEvent,
-                     ScopeTopic, SnArticle, Source, User, now)
-from .users import (MIN_PASSWORD, actor, add_user_columns, can_open, current_user, find_user, hash_password, owned,
-                    require_admin, token_hash, verify_password)
+                     ScopeTopic, SnArticle, SnCategory, Source, User, now)
+from .users import (MIN_PASSWORD, actor, add_user_columns, allowed_cats, article_in, current_user, find_user,
+                    hash_password, owned, require_admin, token_hash, verify_password)
 
 QUEUE = ("new", "changed", "removal")
 
@@ -113,6 +113,7 @@ DUMMY_HASH = hash_password(secrets.token_hex(8))
 api = APIRouter(dependencies=[Depends(current_user)])
 app.include_router(sn_api.router)   # ServiceNow: locked the same way inside sn_api
 app.include_router(sn_api.public)   # ServiceNow: image files and the token-guarded import
+app.include_router(cb_api.router)   # Chatbot KB: the chatbot's own knowledge base, fed by published articles
 
 
 class LoginIn(BaseModel):
@@ -169,8 +170,9 @@ def change_password(b: PasswordIn, user: User = Depends(current_user), kb_sessio
 
 
 def get_bot(key: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> Chatbot:
+    """The KB, for the routes below that span all of it: only for users who can open it whole."""
     bot = db.scalar(select(Chatbot).where(Chatbot.key == key))
-    if not bot or not can_open(user, bot.id):
+    if not bot or allowed_cats(db, user, bot.id) is not None:
         raise HTTPException(404, "Chatbot not found")
     return bot
 
@@ -237,11 +239,14 @@ class ChatbotIn(BaseModel):
 def chatbots(user: User = Depends(current_user), db: Session = Depends(get_db)):
     out = []
     for b in db.scalars(select(Chatbot).order_by(Chatbot.id)):
-        if not can_open(user, b.id):
+        cats = allowed_cats(db, user, b.id)
+        if cats == set():   # no category picked in this KB: no access
             continue
         waiting = db.scalar(select(func.count()).select_from(Entry).where(Entry.chatbot_id == b.id, Entry.status.in_(QUEUE)))
-        sn_waiting = db.scalar(select(func.count()).select_from(SnArticle).where(SnArticle.chatbot_id == b.id, servicenow.todo_clause()))
-        out.append({"id": b.id, "key": b.key, "name": b.name, "description": b.description, "waiting": waiting, "sn_waiting": sn_waiting})
+        sn_waiting = db.scalar(select(func.count()).select_from(SnArticle).where(SnArticle.chatbot_id == b.id, servicenow.todo_clause(),
+                                                                                  article_in(cats)))
+        out.append({"id": b.id, "key": b.key, "name": b.name, "description": b.description, "waiting": waiting, "sn_waiting": sn_waiting,
+                    "cb_waiting": chatbot_kb.waiting(db, b.id) if cats is None else 0})
     return out
 
 
@@ -458,16 +463,20 @@ def pages_bulk(b: PagesIn, bot: Chatbot = Depends(get_bot), who: str = Depends(a
 
 
 @api.get("/api/chatbots/{key}/activity")
-def activity(area: str | None = None, actions: str | None = None, limit: int = 200, bot: Chatbot = Depends(get_bot),
-             db: Session = Depends(get_db)):
-    q = select(Activity).where(Activity.chatbot_id == bot.id)
+def activity(area: str | None = None, actions: str | None = None, limit: int = 200, bot: Chatbot = Depends(sn_api.get_bot),
+             cats: set[int] | None = Depends(sn_api.bot_cats), db: Session = Depends(get_db)):
+    mine = Activity.chatbot_id == bot.id
+    if cats is not None:   # only lines about articles in the user's categories
+        ids = db.scalars(select(SnArticle.id).where(SnArticle.chatbot_id == bot.id, article_in(cats))).all()
+        mine &= Activity.detail["article_id"].as_integer().in_(ids)
+    q = select(Activity).where(mine)
     if area:
         q = q.where(Activity.area == area)
     if actions:
         q = q.where(Activity.action.in_(actions.split(",")))
     rows = db.scalars(q.order_by(Activity.id.desc()).limit(min(limit, 1000))).all()
-    counts = dict(db.execute(select(Activity.area, func.count()).where(Activity.chatbot_id == bot.id).group_by(Activity.area)).all())
-    by_action = dict(db.execute(select(Activity.action, func.count()).where(Activity.chatbot_id == bot.id).group_by(Activity.action)).all())
+    counts = dict(db.execute(select(Activity.area, func.count()).where(mine).group_by(Activity.area)).all())
+    by_action = dict(db.execute(select(Activity.action, func.count()).where(mine).group_by(Activity.action)).all())
     return {"counts": counts, "actions": by_action, "items": [{"id": a.id, "area": a.area, "action": a.action, "actor": a.actor, "summary": a.summary,
                                          "detail": a.detail, "created_at": a.created_at} for a in rows]}
 
@@ -964,15 +973,18 @@ class NewUserIn(BaseModel):
     password: str
     is_admin: bool = False
     kb_ids: list[int] = []
+    cat_ids: list[int] = []
 
 
 class UserIn(BaseModel):
     is_admin: bool | None = None
     kb_ids: list[int] | None = None
+    cat_ids: list[int] | None = None
 
 
 def user_dict(u: User) -> dict:
-    return {"id": u.id, "name": u.name, "is_admin": bool(u.is_admin), "kb_ids": u.kb_ids or [], "created_at": u.created_at}
+    return {"id": u.id, "name": u.name, "is_admin": bool(u.is_admin), "kb_ids": u.kb_ids or [], "cat_ids": u.cat_ids or [],
+            "created_at": u.created_at}
 
 
 def _kb_ids(db: Session, ids: list[int]) -> list[int]:
@@ -980,6 +992,14 @@ def _kb_ids(db: Session, ids: list[int]) -> list[int]:
     ids = list(dict.fromkeys(ids))
     if len(ids) != db.scalar(select(func.count()).select_from(Chatbot).where(Chatbot.id.in_(ids))):
         raise HTTPException(400, "Unknown knowledge base.")
+    return ids
+
+
+def _cat_ids(db: Session, ids: list[int]) -> list[int]:
+    """The ids without repeats, or 400 if one isn't a real ServiceNow category."""
+    ids = list(dict.fromkeys(ids))
+    if len(ids) != db.scalar(select(func.count()).select_from(SnCategory).where(SnCategory.id.in_(ids))):
+        raise HTTPException(400, "Unknown category.")
     return ids
 
 
@@ -995,6 +1015,13 @@ def list_users(_: User = Depends(require_admin), db: Session = Depends(get_db)):
     return [user_dict(u) for u in db.scalars(select(User).order_by(func.lower(User.name)))]
 
 
+@api.get("/api/admin/categories")
+def all_categories(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Every ServiceNow category of every KB, in tree order: the choices for a user's access."""
+    return [{"id": c.id, "chatbot_id": c.chatbot_id, "parent_id": c.parent_id, "path": c.path, "depth": c.path.count(" > ")}
+            for c in db.scalars(select(SnCategory).order_by(SnCategory.chatbot_id, SnCategory.position))]
+
+
 @api.post("/api/admin/users")
 def create_user(b: NewUserIn, _: User = Depends(require_admin), db: Session = Depends(get_db)):
     name = b.name.strip()
@@ -1004,7 +1031,8 @@ def create_user(b: NewUserIn, _: User = Depends(require_admin), db: Session = De
         raise HTTPException(400, "A user with that name already exists.")
     if len(b.password) < MIN_PASSWORD:
         raise HTTPException(400, f"Password must be at least {MIN_PASSWORD} characters.")
-    u = User(name=name, password_hash=hash_password(b.password), is_admin=b.is_admin, kb_ids=_kb_ids(db, b.kb_ids))
+    u = User(name=name, password_hash=hash_password(b.password), is_admin=b.is_admin, kb_ids=_kb_ids(db, b.kb_ids),
+             cat_ids=_cat_ids(db, b.cat_ids))
     db.add(u)
     db.commit()
     return user_dict(u)
@@ -1019,6 +1047,8 @@ def update_user(uid: int, b: UserIn, me: User = Depends(require_admin), db: Sess
         u.is_admin = b.is_admin
     if b.kb_ids is not None:
         u.kb_ids = _kb_ids(db, b.kb_ids)
+    if b.cat_ids is not None:
+        u.cat_ids = _cat_ids(db, b.cat_ids)
     db.commit()
     return user_dict(u)
 
