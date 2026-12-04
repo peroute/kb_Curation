@@ -1,5 +1,6 @@
 "use client";
 import { Download, ExternalLink, Search } from "lucide-react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { API, useApi } from "@/lib/api";
@@ -32,12 +33,13 @@ export default function SnVersionPage() {
     return (v?.items ?? []).filter((i) => (!cat || i.category === cat) && (!ql || `${i.title} ${i.content} ${i.number ?? ""}`.toLowerCase().includes(ql)));
   }, [v, cat, q]);
 
-  if (error) return <Page><PageHeader title={`Version ${number}`} /><Card><Empty title="This version could not be loaded">{error}</Empty></Card></Page>;
+  if (error) return <Page><p className="mb-4 text-[13px] text-muted"><Link href={`/${bot}/servicenow/publish`} className="hover:text-ink">← Releases</Link></p><PageHeader title={`Version ${number}`} /><Card><Empty title="This version could not be loaded">{error}</Empty></Card></Page>;
   if (!v) return <Page><Loading /></Page>;
   const exp = (f: string) => `${API}/api/chatbots/${bot}/servicenow/export?format=${f}&version=${v.number}`;
 
   return (
     <Page wide>
+      <p className="mb-4 text-[13px] text-muted"><Link href={`/${bot}/servicenow/publish`} className="hover:text-ink">← Releases</Link></p>
       <PageHeader
         title={`Version ${v.number}`}
         description="The released articles exactly as the chatbot receives them."

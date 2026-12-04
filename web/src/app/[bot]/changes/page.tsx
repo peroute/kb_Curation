@@ -57,7 +57,7 @@ export default function ChangesPage() {
               <Card className="mb-4 p-5">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <h2 className="font-semibold">Crawl on {dateTime(run.finished_at ?? run.created_at)}</h2>
-                  {run.status === "failed" ? <Badge tone="red" dot>Failed</Badge> : <Badge tone="green" dot>Completed</Badge>}
+                  {run.status === "failed" ? <Badge tone="orange" dot>Failed</Badge> : <Badge tone="green" dot>Completed</Badge>}
                   <span className="text-[13px] text-muted">took {duration(run.started_at, run.finished_at)} · {ago(run.finished_at)}</span>
                 </div>
                 {run.error && <p className="mt-2 text-[13px] text-red-600">{run.error}</p>}

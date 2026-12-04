@@ -12,7 +12,7 @@ import { ago, cn, dateTime, pathOf, plural } from "@/lib/utils";
 type Filter = "active" | "sitemap" | "recent" | "excluded" | "removed" | "skipped" | "error";
 type Sort = "changed" | "url" | "changes" | "entries";
 const PAGE_STATUS: Record<string, { label: string; tone: Tone }> = {
-  active: { label: "Tracked", tone: "green" }, removed: { label: "Removed", tone: "red" }, skipped: { label: "Failed checks", tone: "red" }, error: { label: "Broken link", tone: "amber" }, excluded: { label: "Left out", tone: "neutral" },
+  active: { label: "Tracked", tone: "green" }, removed: { label: "Removed", tone: "orange" }, skipped: { label: "Failed checks", tone: "orange" }, error: { label: "Broken link", tone: "amber" }, excluded: { label: "Left out", tone: "neutral" },
 };
 
 export default function PagesPage() {

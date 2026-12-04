@@ -1,5 +1,5 @@
 "use client";
-import { BookOpenCheck, Check, ChevronDown, ChevronsUpDown, Globe, History, Info, ListChecks, LogOut, Plus, Settings, UserRound, Users } from "lucide-react";
+import { BookOpenCheck, Check, ChevronDown, ChevronsUpDown, GitCompareArrows, Globe, History, Info, ListChecks, LogOut, Plus, Settings, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -32,9 +32,13 @@ const NAV: { group?: string; items: { href: string; label: string; icon: typeof 
     { href: "/servicenow", label: "To do", icon: ListChecks, badge: "sn", exact: true },
     { href: "/servicenow/kb", label: "Knowledge base", icon: BookOpenCheck },
     { href: "/servicenow/web-pages", label: "Web pages", icon: Globe },
+    { href: "/servicenow/changes", label: "Page changes", icon: GitCompareArrows },
     { href: "/history", label: "History", icon: History },
   ] },
 ];
+
+const NAV_ON = "bg-brand text-white";                          // the page you're on, in TTU scarlet
+const NAV_OFF = "text-neutral-300 hover:bg-white/10 hover:text-white";
 
 export function useBot(): string {
   return useParams<{ bot: string }>().bot;
@@ -69,20 +73,20 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-[244px] shrink-0 flex-col border-r border-line bg-[#fafafa]">
+      <aside className="flex w-[244px] shrink-0 flex-col bg-[#161616] text-neutral-300">
         <div className="flex items-center gap-2.5 px-4 pb-3 pt-4">
-          <div className="flex size-7 items-center justify-center rounded-lg bg-ink text-white"><BookOpenCheck className="size-4" /></div>
-          <span className="text-[15px] font-semibold tracking-tight">KB Curation</span>
+          <div className="flex size-7 items-center justify-center rounded-lg bg-brand text-white"><BookOpenCheck className="size-4" /></div>
+          <span className="text-[15px] font-semibold tracking-tight text-white">KB Curation</span>
         </div>
 
         <div className="relative px-3 pb-2" ref={menu}>
-          <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2.5 rounded-xl border border-line bg-white px-2.5 py-2 text-left hover:border-neutral-300">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-xs font-semibold">{(current?.name ?? bot).replace(/^TTU /, "").replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase()}</span>
+          <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-left text-white hover:border-white/25">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-xs font-semibold">{(current?.name ?? bot).replace(/^TTU /, "").replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase()}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-medium">{current?.name ?? bot}</span>
-              <span className="block text-[11px] text-muted">Chatbot</span>
+              <span className="block text-[11px] text-neutral-400">Chatbot</span>
             </span>
-            <ChevronsUpDown className="size-3.5 text-neutral-400" />
+            <ChevronsUpDown className="size-3.5 text-neutral-500" />
           </button>
           {open && (
             <div className="rise absolute left-3 right-3 top-full z-30 mt-1 rounded-xl border border-line bg-white p-1 shadow-lg">
@@ -106,33 +110,33 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav className="scroll-thin flex-1 overflow-y-auto px-3 pb-3">
           {NAV.map((g, gi) => (
             <div key={gi} className="mt-3">
-              {g.group && <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wider text-neutral-400">{g.group}</div>}
+              {g.group && <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wider text-neutral-500">{g.group}</div>}
               {g.items.map((it) => {
                 const href = `/${bot}${it.href}`;
                 const active = it.href === "" || it.exact ? path === href : path.startsWith(href);
                 const count = it.badge === "web" ? current?.waiting : it.badge === "sn" ? current?.sn_waiting : 0;
                 return (
-                  <Link key={it.href} href={href} className={cn("mb-0.5 flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors", active ? "bg-neutral-200/70 text-ink" : "text-neutral-600 hover:bg-neutral-200/40 hover:text-ink")}>
+                  <Link key={it.href} href={href} className={cn("mb-0.5 flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors", active ? NAV_ON : NAV_OFF)}>
                     <it.icon className="size-4" strokeWidth={1.8} />
                     <span className="flex-1">{it.label}</span>
-                    {!!count && <span className="rounded-full bg-ink px-1.5 py-px text-[11px] font-medium tabular-nums text-white">{count > 999 ? "999+" : count}</span>}
+                    {!!count && <span className={cn("rounded-full px-1.5 py-px text-[11px] font-semibold tabular-nums", active ? "bg-white text-brand" : "bg-brand text-white")}>{count > 999 ? "999+" : count}</span>}
                   </Link>
                 );
               })}
             </div>
           ))}
           {me?.is_admin && (
-            <Link href={`/${bot}/users`} className={cn("mb-0.5 flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors", path.startsWith(`/${bot}/users`) ? "bg-neutral-200/70 text-ink" : "text-neutral-600 hover:bg-neutral-200/40 hover:text-ink")}>
+            <Link href={`/${bot}/users`} className={cn("mb-0.5 flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors", path.startsWith(`/${bot}/users`) ? NAV_ON : NAV_OFF)}>
               <Users className="size-4" strokeWidth={1.8} /> Users
             </Link>
           )}
         </nav>
 
-        <Link href={`/${bot}/servicenow/how-it-works`} className={cn("mx-3 mb-2 flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium", path.endsWith("/how-it-works") ? "bg-neutral-200/70 text-ink" : "text-neutral-500 hover:bg-neutral-200/40 hover:text-ink")}>
+        <Link href={`/${bot}/servicenow/how-it-works`} className={cn("mx-3 mb-2 flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium", path.endsWith("/how-it-works") ? NAV_ON : NAV_OFF)}>
           <Info className="size-4" strokeWidth={1.8} /> How it works
         </Link>
 
-        <div className="relative border-t border-line p-3" ref={meMenu}>
+        <div className="relative border-t border-white/10 p-3" ref={meMenu}>
           {meOpen && (
             <div className="rise absolute bottom-full left-3 right-3 z-30 mb-1 rounded-xl border border-line bg-white p-1 shadow-lg">
               <Link href={`/${bot}/settings`} onClick={() => setMeOpen(false)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] hover:bg-neutral-100">
@@ -143,8 +147,8 @@ export function Shell({ children }: { children: ReactNode }) {
               </button>
             </div>
           )}
-          <button onClick={() => setMeOpen((o) => !o)} aria-expanded={meOpen} className={cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] hover:bg-neutral-200/40", path.endsWith("/settings") && "bg-neutral-200/70")}>
-            <span className="flex size-6 items-center justify-center rounded-full bg-neutral-200 text-neutral-600"><UserRound className="size-3.5" /></span>
+          <button onClick={() => setMeOpen((o) => !o)} aria-expanded={meOpen} className={cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-white hover:bg-white/10", path.endsWith("/settings") && "bg-white/10")}>
+            <span className="flex size-6 items-center justify-center rounded-full bg-white/10 text-neutral-300"><UserRound className="size-3.5" /></span>
             <span className="min-w-0 flex-1 truncate font-medium">{me?.name}</span>
             <ChevronDown className="size-3.5 text-neutral-400" />
           </button>
@@ -178,7 +182,7 @@ function NewBot({ onClose, onDone }: { onClose: () => void; onDone: (key: string
       <p className="mb-4 text-sm text-muted">Each chatbot has its own ServiceNow knowledge base, review queue and published versions.</p>
       <Label>Name</Label>
       <input autoFocus className={inputCls} placeholder="e.g. TTU Graduate School" value={name} onChange={(e) => setName(e.target.value)} />
-      {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
+      {err && <p className="mt-3 text-sm text-orange-600">{err}</p>}
     </Modal>
   );
 }

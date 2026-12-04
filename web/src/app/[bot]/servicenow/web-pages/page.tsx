@@ -1,40 +1,46 @@
 "use client";
-import { AlertCircle, Globe, Loader2, MoreHorizontal, Plus, Search, X } from "lucide-react";
+import { Globe, Loader2, Plus, Search, X } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { api, useApi } from "@/lib/api";
 import type { SnCategory, SnLink } from "@/lib/sn";
 import { useBot } from "@/components/shell";
-import { Button, Card, Empty, ErrorNote, inputCls, Label, Loading, Modal, Page, PageHeader, useToast } from "@/components/ui";
-import { cn, plural, shortUrl } from "@/lib/utils";
+import { Badge, Button, Card, Empty, ErrorNote, inputCls, Label, Loading, Modal, Page, PageHeader, useToast } from "@/components/ui";
+import { ago, cn, dateTime, plural, shortUrl } from "@/lib/utils";
 
-const DAY = 24 * 3600 * 1000;
-const SCHEDULES = [{ value: "6", label: "6 hours" }, { value: "12", label: "12 hours" }, { value: "24", label: "Day" }, { value: "168", label: "Week" }, { value: "", label: "Only when I check" }];
+// const DAY = 24 * 3600 * 1000;   // used by the old layout, kept below
+// const SCHEDULES = [{ value: "6", label: "6 hours" }, { value: "12", label: "12 hours" }, { value: "24", label: "Day" }, { value: "168", label: "Week" }, { value: "", label: "Only when I check" }];
 type Group = { url: string; links: SnLink[] };   // one web page = every link with its address, lowest id first
 const title = (g: Group) => g.links.find((l) => l.label)?.label || g.links[0].title || shortUrl(g.url);
 const busy = (g: Group) => g.links.some((l) => l.status === "checking" || l.status === "pending");
+const failed = (g: Group) => g.links.some((l) => l.error);   // the error stays set while a re-check runs
+/** The earliest (Math.min) or newest (Math.max) of some dates, as an ISO string. */
+const latest = (dates: (string | null)[], pick: (...n: number[]) => number) => {
+  const t = dates.filter((d): d is string => !!d).map((d) => new Date(d).getTime());
+  return t.length ? new Date(pick(...t)).toISOString() : null;
+};
 
 export default function SnWebPagesPage() {
   const bot = useBot();
   const toast = useToast();
-  const [now] = useState(() => Date.now());
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState<Group | "new" | null>(null);   // a group = add categories to that page
   const [moving, setMoving] = useState<Group | null>(null);
   const [removing, setRemoving] = useState<Group | null>(null);
   const links = useApi<SnLink[]>(`/api/chatbots/${bot}/servicenow/links`, 10000);
   const cats = useApi<{ categories: SnCategory[] }>(`/api/chatbots/${bot}/servicenow/categories`);
+  const admin = !!useApi<{ is_admin: boolean }>("/api/me").data?.is_admin;   // everyone sees the pages; only admins change them
   const error = links.error || cats.error;
 
   const groups = useMemo(() => {
     const m = new Map<string, SnLink[]>();
     for (const l of [...(links.data ?? [])].sort((a, b) => a.id - b.id)) m.set(l.url, [...(m.get(l.url) ?? []), l]);
-    return [...m].map(([url, ls]) => ({ url, links: ls }));
+    // pages that can't be read first, then by name
+    return [...m].map(([url, ls]) => ({ url, links: ls })).sort((a, b) => Number(!failed(a)) - Number(!failed(b)) || title(a).localeCompare(title(b)));
   }, [links.data]);
-  const problems = groups.filter((g) => g.links.some((l) => l.error));   // the error stays set while a re-check runs
-  const healthy = groups.filter((g) => !problems.includes(g));
-  const checked = healthy.filter((g) => g.links.some((l) => l.last_checked_at && now - new Date(l.last_checked_at).getTime() < DAY)).length;
+  const next = latest((links.data ?? []).map((l) => l.next_run_at), Math.min);
   const ql = q.toLowerCase().trim();
-  const shown = healthy.filter((g) => !ql || [title(g), g.url, ...g.links.map((l) => l.category ?? "")].some((s) => s.toLowerCase().includes(ql)));
+  const shown = groups.filter((g) => !ql || [title(g), g.url, ...g.links.map((l) => l.category ?? "")].some((s) => s.toLowerCase().includes(ql)));
 
   const call = async (fn: () => Promise<unknown>, done?: string) => {
     try {
@@ -43,46 +49,68 @@ export default function SnWebPagesPage() {
     } catch (e) { toast((e as Error).message, true); } finally { links.reload(); }
   };
   const del = (ids: number[]) => Promise.all(ids.map((id) => api(`/api/servicenow/links/${id}`, { method: "DELETE" })));
-  const row = (g: Group) => <Row key={g.url} g={g} call={call} del={del} onAdd={() => setAdding(g)} onRemove={() => setRemoving(g)} />;
 
   return (
     <Page>
-      <PageHeader title="Web pages" description="When one of these pages changes, the AI suggests updates to the articles in its categories."
-        actions={cats.data?.categories.length ? <Button variant="primary" onClick={() => setAdding("new")}><Plus className="size-3.5" /> Add a web page</Button> : null} />
+      <PageHeader title="Web pages" description="Every page is checked at 12 pm and 3 pm (Lubbock time). When one changes, the AI suggests updates to the articles in its categories."
+        actions={admin && cats.data?.categories.length ? <Button variant="primary" onClick={() => setAdding("new")}><Plus className="size-3.5" /> Add a web page</Button> : null} />
       {error && <ErrorNote>{error}</ErrorNote>}
       {!links.data || !cats.data ? (!error && <Loading />) : cats.data.categories.length === 0 ? (
         <Card><Empty icon={<Globe className="size-5" />} title="Nothing imported yet">Web pages can be added once the knowledge base is imported.</Empty></Card>
       ) : groups.length === 0 ? (
-        <Card><Empty icon={<Globe className="size-5" />} title="No web pages yet" action={<Button variant="primary" onClick={() => setAdding("new")}><Plus className="size-3.5" /> Add a web page</Button>}>Add the pages your articles are based on.</Empty></Card>
+        <Card><Empty icon={<Globe className="size-5" />} title="No web pages yet" action={admin && <Button variant="primary" onClick={() => setAdding("new")}><Plus className="size-3.5" /> Add a web page</Button>}>Add the pages your articles are based on.</Empty></Card>
       ) : (
         <>
-          {problems.map((g) => (
-            <div key={g.url} className="mb-3 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
-              <AlertCircle className="mt-0.5 size-5 shrink-0 text-red-600" />
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold">{title(g)} can&apos;t be read</p>
-                <p className="truncate text-xs text-muted">{shortUrl(g.url)}</p>
-                <p className="mt-1 text-[13px] text-red-700">{g.links.find((l) => l.error)?.error}</p>
-                <Chips g={g} call={call} del={del} onAdd={() => setAdding(g)} />
-              </div>
-              <a href={g.url} target="_blank" rel="noreferrer"><Button>Open page ↗</Button></a>
-              <Button onClick={() => setMoving(g)}>Change address</Button>
-              <Menu g={g} call={call} onRemove={() => setRemoving(g)} />
+          <div className="mb-3 flex items-center gap-4">
+            <div className="relative w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
+              <input className={cn(inputCls, "pl-9")} placeholder="Find a page or category" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
-          ))}
-          {checked > 0 && <p className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-[13px] text-green-800">✓ <b>{plural(checked, "page")}</b> checked in the last 24 hours. All fine.</p>}
-          {healthy.length > 0 && (
-            <>
-              <div className="relative mb-3 w-72">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
-                <input className={cn(inputCls, "pl-9")} placeholder="Find a page or category" value={q} onChange={(e) => setQ(e.target.value)} />
-              </div>
-              <Card className="divide-y divide-line">
-                {shown.map(row)}
-                {shown.length === 0 && <p className="px-5 py-8 text-center text-sm text-muted">No page matches.</p>}
-              </Card>
-            </>
-          )}
+            {next && <p className="text-[13px] text-muted" title={dateTime(next)}>Next check for all pages: <b className="text-ink">{dateTime(next)}</b></p>}
+          </div>
+          <Card className="overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-b border-line bg-subtle text-xs text-muted">
+                <tr>{["Page", "Categories", "Last checked", "Last changed", "Status", ""].map((h) => <th key={h} className="px-4 py-2.5 font-medium first:pl-5">{h}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {shown.map((g) => {
+                  const err = g.links.find((l) => l.error)?.error;
+                  const checked = latest(g.links.map((l) => l.last_checked_at), Math.max);
+                  const changed = latest(g.links.map((l) => l.last_changed_at), Math.max);
+                  const change = g.links.map((l) => l.last_change).filter((c) => !!c).sort((a, b) => b!.id - a!.id)[0];   // events sit on the link that was checked
+                  return (
+                    <tr key={g.url} className={cn("align-top", err && "bg-orange-50/40")}>
+                      <td className="max-w-64 py-3 pl-5 pr-4">
+                        <p className="truncate font-medium">{title(g)}</p>
+                        <p className="truncate text-xs text-muted">{shortUrl(g.url)}</p>
+                      </td>
+                      <td className="px-4 py-3"><Chips g={g} admin={admin} call={call} del={del} onAdd={() => setAdding(g)} /></td>
+                      <td className="whitespace-nowrap px-4 py-3 text-muted" title={checked ? dateTime(checked) : undefined}>{ago(checked)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-muted" title={changed ? dateTime(changed) : undefined}>
+                        {!changed ? "—" : change ? <Link href={`/${bot}/servicenow/changes?event=${change.id}`} className="text-brand-dark underline decoration-brand/30 hover:decoration-brand">{ago(changed)}</Link> : ago(changed)}
+                        {change && <span className="tabular-nums"> · <span className="text-emerald-700">+{change.added}</span> <span className="text-red-600">−{change.removed}</span> lines</span>}
+                      </td>
+                      <td className="px-4 py-3">
+                        {busy(g) ? <Badge tone="blue"><Loader2 className="size-3 animate-spin" /> Checking…</Badge>
+                          : err ? <><Badge tone="orange">Can&apos;t be read</Badge><p className="mt-1 max-w-56 text-xs text-orange-700">{err}</p></>
+                          : <Badge tone="green">OK</Badge>}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          <Button size="sm" disabled={busy(g)} onClick={() => call(() => api(`/api/servicenow/links/${g.links[0].id}/check`, { body: { audit: false } }), "Checking the page now.")}>Check now</Button>
+                          <a href={g.url} target="_blank" rel="noreferrer"><Button size="sm" variant="ghost">Open page ↗</Button></a>
+                          {admin && err && <Button size="sm" onClick={() => setMoving(g)}>Change address</Button>}
+                          {admin && <Button size="sm" variant="ghost" className="text-orange-600" onClick={() => setRemoving(g)}>Remove</Button>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {shown.length === 0 && <p className="px-5 py-8 text-center text-sm text-muted">No page matches.</p>}
+          </Card>
         </>
       )}
       {adding && <AddPage bot={bot} cats={cats.data?.categories ?? []} group={adding === "new" ? null : adding} onClose={() => setAdding(null)} onDone={() => { setAdding(null); links.reload(); }} />}
@@ -98,35 +126,36 @@ export default function SnWebPagesPage() {
 
 type Call = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
 
-function Row({ g, call, del, onAdd, onRemove }: { g: Group; call: Call; del: (ids: number[]) => Promise<unknown>; onAdd: () => void; onRemove: () => void }) {
-  return (
-    <div className="flex items-start gap-3 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1.5 truncate text-[13px] font-medium">{busy(g) && <Loader2 className="size-3.5 animate-spin text-blue-600" />}{title(g)}</p>
-        <p className="truncate text-xs text-muted">{shortUrl(g.url)}</p>
-        <Chips g={g} call={call} del={del} onAdd={onAdd} />
-      </div>
-      <Menu g={g} call={call} onRemove={onRemove} />
-    </div>
-  );
-}
-
-function Chips({ g, call, del, onAdd }: { g: Group; call: Call; del: (ids: number[]) => Promise<unknown>; onAdd: () => void }) {
+function Chips({ g, admin, call, del, onAdd }: { g: Group; admin: boolean; call: Call; del: (ids: number[]) => Promise<unknown>; onAdd: () => void }) {
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5">
       {g.links.map((l) => (
         <span key={l.id} className="inline-flex items-center gap-1 rounded-full bg-neutral-100 py-0.5 pl-2.5 pr-1 text-xs">
           {l.category?.split(" > ").slice(-2).join(" › ") ?? "?"}
           {/* the last category is removed with Remove, which asks first */}
-          {g.links.length > 1 && <button aria-label={`Remove ${l.category}`} onClick={() => call(() => del([l.id]), "Category removed")} className="rounded-full p-0.5 text-neutral-400 hover:bg-neutral-200 hover:text-ink"><X className="size-3" /></button>}
+          {admin && g.links.length > 1 && <button aria-label={`Remove ${l.category}`} onClick={() => call(() => del([l.id]), "Category removed")} className="rounded-full p-0.5 text-neutral-400 hover:bg-neutral-200 hover:text-ink"><X className="size-3" /></button>}
         </span>
       ))}
-      <button onClick={onAdd} className="rounded-full border border-dashed border-line px-2.5 py-0.5 text-xs text-muted hover:text-ink">+ Category</button>
+      {admin && <button onClick={onAdd} className="rounded-full border border-dashed border-line px-2.5 py-0.5 text-xs text-muted hover:text-ink">+ Category</button>}
     </div>
   );
 }
 
-function Menu({ g, call, onRemove }: { g: Group; call: Call; onRemove: () => void }) {
+/* Replaced by the table above (row buttons instead of the ⋯ menu); kept, not called.
+function Row({ g, admin, call, del, onAdd, onRemove }: { g: Group; admin: boolean; call: Call; del: (ids: number[]) => Promise<unknown>; onAdd: () => void; onRemove: () => void }) {
+  return (
+    <div className="flex items-start gap-3 px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1.5 truncate text-[13px] font-medium">{busy(g) && <Loader2 className="size-3.5 animate-spin text-blue-600" />}{title(g)}</p>
+        <p className="truncate text-xs text-muted">{shortUrl(g.url)}</p>
+        <Chips g={g} admin={admin} call={call} del={del} onAdd={onAdd} />
+      </div>
+      <Menu g={g} admin={admin} call={call} onRemove={onRemove} />
+    </div>
+  );
+}
+
+function Menu({ g, admin, call, onRemove }: { g: Group; admin: boolean; call: Call; onRemove: () => void }) {
   const first = g.links[0];
   const item = "block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-neutral-100 disabled:opacity-40";
   const check = (audit: boolean) => call(() => api(`/api/servicenow/links/${first.id}/check`, { body: { audit } }),
@@ -137,19 +166,21 @@ function Menu({ g, call, onRemove }: { g: Group; call: Call; onRemove: () => voi
       <div className="absolute right-0 z-30 mt-1 w-60 rounded-xl border border-line bg-white p-1 text-[13px] shadow-lg">
         <button disabled={busy(g)} onClick={() => check(false)} className={item}>Check now</button>
         <button disabled={busy(g) || !first.last_checked_at} onClick={() => check(true)} className={item}>Compare with the articles</button>
-        <label className="flex items-center gap-2 whitespace-nowrap px-2.5 py-1.5">Check every
+        {admin && <label className="flex items-center gap-2 whitespace-nowrap px-2.5 py-1.5">Check every
           <select className="h-7 flex-1 rounded-lg border border-line bg-white px-1 text-xs" value={String(first.schedule_hours ?? "")}
             onChange={(e) => { const v = e.target.value; call(() => Promise.all(g.links.map((l) => api(`/api/servicenow/links/${l.id}`, { method: "PATCH", body: { set_schedule: true, schedule_hours: v ? Number(v) : null } }))), "Schedule saved"); }}>
             {SCHEDULES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             {!SCHEDULES.some((s) => s.value === String(first.schedule_hours ?? "")) && <option value={String(first.schedule_hours)}>{first.schedule_hours} hours</option>}
           </select>
-        </label>
+        </label>}
         <a href={g.url} target="_blank" rel="noreferrer" className={item}>Open page ↗</a>
-        <button onClick={onRemove} className={cn(item, "text-red-600")}>Remove</button>
+        {admin && <button onClick={onRemove} className={cn(item, "text-orange-600")}>Remove</button>}
       </div>
     </details>
   );
 }
+
+*/
 
 /** Adds one link per ticked category: for a new page (group = null) or for more categories of an existing one. */
 function AddPage({ bot, cats, group, onClose, onDone }: { bot: string; cats: SnCategory[]; group: Group | null; onClose: () => void; onDone: () => void }) {
@@ -162,7 +193,7 @@ function AddPage({ bot, cats, group, onClose, onDone }: { bot: string; cats: SnC
   const [err, setErr] = useState("");
   const have = new Set(group?.links.map((l) => l.category_id));
   const ql = q.toLowerCase().trim();
-  const list = cats.filter((c) => !have.has(c.id) && (showEmpty || c.total > 0 || picked.includes(c.id)) && (!ql || c.path.toLowerCase().includes(ql)));
+  const list = cats.filter((c) => c.open && !have.has(c.id) && (showEmpty || c.total > 0 || picked.includes(c.id)) && (!ql || c.path.toLowerCase().includes(ql)));
   const save = async () => {
     setBusy(true);
     setErr("");
@@ -202,7 +233,7 @@ function AddPage({ bot, cats, group, onClose, onDone }: { bot: string; cats: SnC
         {list.length === 0 && <p className="px-3 py-4 text-center text-[13px] text-muted">No category matches.</p>}
       </div>
       <label className="mt-2 flex items-center gap-2 text-[13px] text-neutral-600"><input type="checkbox" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} /> Show empty categories</label>
-      {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
+      {err && <p className="mt-3 text-sm text-orange-600">{err}</p>}
     </Modal>
   );
 }
@@ -229,7 +260,7 @@ function ChangeAddress({ bot, g, del, onClose, onDone }: { bot: string; g: Group
       <Label>New web address</Label>
       <input autoFocus className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} />
       <p className="mt-2 text-xs text-muted">The page stays on its {plural(g.links.length, "category", "categories")}. The first read only records the new page.</p>
-      {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
+      {err && <p className="mt-3 text-sm text-orange-600">{err}</p>}
     </Modal>
   );
 }

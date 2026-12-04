@@ -1,26 +1,34 @@
 "use client";
 import { ChevronDown, ChevronRight, MoreHorizontal, Plus, Search } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { API, useApi } from "@/lib/api";
 import { SN_STATE, type SnArticle, type SnCategory, type SnState, type SnVersion } from "@/lib/sn";
 import { useBot } from "@/components/shell";
 import { Badge, Button, Card, Empty, ErrorNote, inputCls, Loading, Page, PageHeader, Tabs } from "@/components/ui";
 import { ago, cn } from "@/lib/utils";
+import { useHere, useUrlState } from "@/lib/url-state";
 
-type Summary = { status: Record<SnState, number>; flags: [string, number][] };
+type Summary = { releases: boolean; status: Record<SnState, number>; flags: [string, number][] };
 const STATES: SnState[] = ["published", "review", "draft", "pending_retirement", "retired"];
 
 export default function SnKbPage() {
+  return <Suspense><Inner /></Suspense>;
+}
+
+function Inner() {
   const bot = useBot();
-  const [state, setState] = useState<SnState>("published");
-  const [cat, setCat] = useState<number | null>(null);
-  const [flag, setFlag] = useState("");
-  const [q, setQ] = useState("");
+  const here = useHere();
+  const [state, setState] = useUrlState<SnState>("state", "published");
+  const [catId, setCatId] = useUrlState("category");
+  const cat = Number(catId) || null;
+  const setCat = (id: number | null) => setCatId(id ? String(id) : "");
+  const [flag, setFlag] = useUrlState("flag");
+  const [q, setQ] = useUrlState("q");
   const [limit, setLimit] = useState(50);
   const cats = useApi<{ categories: SnCategory[] }>(`/api/chatbots/${bot}/servicenow/categories`);
   const sum = useApi<Summary>(`/api/chatbots/${bot}/servicenow/review-summary`);
-  const versions = useApi<SnVersion[]>(`/api/chatbots/${bot}/servicenow/versions`);
+  const versions = useApi<SnVersion[]>(sum.data?.releases ? `/api/chatbots/${bot}/servicenow/versions` : null);
   const qs = new URLSearchParams({ status: state, limit: String(limit), ...(cat ? { category: String(cat), sub: "true" } : {}), ...(flag ? { flag } : {}), ...(q.trim() ? { q: q.trim() } : {}) });
   const list = useApi<{ total: number; articles: SnArticle[] }>(`/api/chatbots/${bot}/servicenow/articles?${qs}`);
   const reset = () => setLimit(50);
@@ -29,7 +37,7 @@ export default function SnKbPage() {
   return (
     <Page wide>
       <PageHeader title="Knowledge base" description="Every article, in every state."
-        actions={<Link href={`/${bot}/servicenow/article/new${cat ? `?category=${cat}` : ""}`}><Button variant="primary"><Plus className="size-4" /> Create an article</Button></Link>} />
+        actions={<Link href={`/${bot}/servicenow/article/new?${cat ? `category=${cat}&` : ""}${here}`}><Button variant="primary"><Plus className="size-4" /> Create an article</Button></Link>} />
       {(list.error || cats.error) && <ErrorNote>{list.error || cats.error}</ErrorNote>}
 
       <div className="mb-3 flex items-center gap-2">
@@ -41,7 +49,7 @@ export default function SnKbPage() {
           <option value="">Flags: Any</option>
           {sum.data?.flags.map(([f, n]) => <option key={f} value={f}>{f} ({n})</option>)}
         </select>
-        <details className="relative">
+        {sum.data?.releases && <details className="relative">
           <summary aria-label="More" className="flex h-9 cursor-pointer list-none items-center rounded-[10px] border border-line bg-white px-2.5 hover:bg-subtle"><MoreHorizontal className="size-4" /></summary>
           <div className="absolute right-0 z-30 mt-1 w-64 rounded-xl border border-line bg-white p-1 text-[13px] shadow-lg">
             {versions.data?.length ? (
@@ -53,7 +61,7 @@ export default function SnKbPage() {
             <a href={`${exp("json")}&scope=everything`} title="Every article right now, labelled Draft, In review, Published, not released yet, Released in vN, Pending retirement or Retired" className="block rounded-lg px-2.5 py-1.5 hover:bg-neutral-100">Download everything right now (JSON)</a>
             <Link href={`/${bot}/servicenow/publish`} className="block rounded-lg px-2.5 py-1.5 hover:bg-neutral-100">Past releases</Link>
           </div>
-        </details>
+        </details>}
       </div>
 
       <Tabs className="mb-5" value={state} onChange={(v) => { setState(v); reset(); }}
@@ -69,7 +77,7 @@ export default function SnKbPage() {
           ) : (
             <>
               <Card className="divide-y divide-line">
-                {list.data.articles.map((a) => <Row key={a.id} bot={bot} a={a} />)}
+                {list.data.articles.map((a) => <Row key={a.id} bot={bot} a={a} here={here} />)}
               </Card>
               {list.data.total > list.data.articles.length && (
                 <button onClick={() => setLimit((l) => l + 100)} className="mt-3 w-full rounded-xl border border-line py-2.5 text-[13px] font-medium text-neutral-600 hover:bg-subtle">
@@ -84,12 +92,12 @@ export default function SnKbPage() {
   );
 }
 
-function Row({ bot, a }: { bot: string; a: SnArticle }) {
+function Row({ bot, a, here }: { bot: string; a: SnArticle; here: string }) {
   return (
     <div className="relative px-5 py-3.5 hover:bg-subtle">
       <div className="flex flex-wrap items-center gap-1.5">
         {/* stretched link: the whole row opens the article, the KB number link sits above it */}
-        <Link href={`/${bot}/servicenow/article/${a.id}`} className="text-[13px] font-medium after:absolute after:inset-0">{a.title}</Link>
+        <Link href={`/${bot}/servicenow/article/${a.id}?${here}`} className="text-[13px] font-medium after:absolute after:inset-0">{a.title}</Link>
         {a.p_stage === "review" && <Badge tone="amber">Change in review</Badge>}
         {a.p_stage === "draft" && <Badge>Draft change</Badge>}
         {a.flags.map((f) => <Badge key={f} tone={f === "Internal only" ? "violet" : "neutral"}>{f}</Badge>)}

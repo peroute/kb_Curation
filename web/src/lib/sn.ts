@@ -19,16 +19,18 @@ export type SnArticleDetail = SnArticle & {
   diff?: DiffLine[]; added?: number; removed?: number; diff_base: "approved" | "servicenow" | null;
   link: { id: number; url: string; title: string | null } | null;
   word_diff: WordSeg[] | null; same_as_servicenow: boolean; in_release: number | null;
-  pages: { id: number; url: string; title: string | null; status: SnLinkStatus }[];
+  pages: { id: number; url: string; title: string | null; status: SnLinkStatus; article_id: number | null }[];
   history: { id: number; action: string; actor: string; detail: Record<string, unknown>; created_at: string }[];
 };
 export type SnLink = {
   id: number; url: string; label: string; title: string | null; category_id: number; category: string | null; article_id: number | null;
   schedule_hours: number | null; next_run_at: string | null; last_checked_at: string | null; last_changed_at: string | null;
   status: SnLinkStatus; error: string | null; created_by: string; created_at: string;
+  last_change: { id: number; added: number; removed: number } | null;   // its newest page change, if any
 };
 export type SnCategory = {
   id: number; name: string; path: string; parent_id: number | null; active: boolean; depth: number;
+  open: boolean;   // false: only a folder on the way to the user's categories; nothing can be added to it
   total: number; waiting: number; published: number; links: SnLink[];
 };
 export type SnDecision = { action: "update" | "remove" | "new" | "none"; article_id?: number; title: string; reason: string; result?: string };
@@ -45,6 +47,7 @@ export type SnVersion = {
   changes?: Change[];
 };
 export type SnOverview = {
+  releases: boolean;   // true for admins: only they see releases
   imported: boolean; import: { at: string; by: string; articles: number; categories?: number } | null;
   articles: Record<SnState, number>; waiting: number; waiting_by_kind: Record<string, number>; live: number; categories: number;
   links: { total: number; error: number; checking: number };
@@ -56,15 +59,15 @@ export const SN_STATE: Record<SnState, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "neutral" },
   review: { label: "In review", tone: "amber" },
   published: { label: "Published", tone: "green" },
-  pending_retirement: { label: "Pending retirement", tone: "red" },
+  pending_retirement: { label: "Pending retirement", tone: "orange" },
   retired: { label: "Retired", tone: "neutral" },
 };
 
-export const KIND_LABEL: Record<SnKind, { label: string; tone: "blue" | "amber" | "violet" | "red" }> = {
+export const KIND_LABEL: Record<SnKind, { label: string; tone: "blue" | "amber" | "violet" | "orange" }> = {
   import: { label: "From ServiceNow", tone: "blue" },
   update: { label: "AI update", tone: "amber" },
   new: { label: "New from link", tone: "violet" },
-  remove: { label: "Retirement suggested", tone: "red" },   // by the AI, a person or ServiceNow
+  remove: { label: "Retirement suggested", tone: "orange" },   // by the AI, a person or ServiceNow
   servicenow: { label: "Changed in ServiceNow", tone: "blue" },
   written: { label: "Written here", tone: "violet" },
   edit: { label: "Edit", tone: "amber" },

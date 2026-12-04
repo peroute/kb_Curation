@@ -10,10 +10,11 @@ import threading
 import time
 import traceback
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, time as clock, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from . import publish, sn_ai
@@ -355,6 +356,8 @@ def _tidy(content: str) -> str:
 def create_article(db: Session, bot: Chatbot, actor: str, *, title: str, content: str, category_id: int | None,
                    flags: list[str], review: bool) -> SnArticle:
     """A new article written in the app, saved as a draft or sent straight to review."""
+    if not category_id:
+        raise SnError("Choose a category.")
     _check(db, bot.id, title, content, category_id)
     a = SnArticle(chatbot_id=bot.id, status="review" if review else "draft", category_id=category_id or None,
                   p_title=title.strip(), p_content=_tidy(content), p_category_id=category_id or None, p_kind="written",
@@ -369,6 +372,8 @@ def edit(db: Session, a: SnArticle, actor: str, *, title=None, content=None, cat
     """Change the text. A draft or review article is edited in place; a published one gets (or keeps) a pending change."""
     if a.status in ("pending_retirement", "retired"):
         raise SnError("Keep it published or restore it before editing.")
+    if category_id == 0:                                     # None keeps the category; 0 would clear it
+        raise SnError("Choose a category.")
     _check(db, a.chatbot_id, title, content, category_id)
     if a.status == "published" and not has_proposal(a):
         a.p_title, a.p_content, a.p_category_id = a.title, a.content, a.category_id
@@ -660,6 +665,7 @@ def check_link(link_id: int, trigger: str = "manual", actor: str = "system", aud
             if link:
                 for l in siblings(db, link):
                     l.status, l.error = "error", f"{type(e).__name__}: {e}"[:500]
+                    _reschedule(l)                            # or the scheduler would retry it every minute
                 db.add(SnLinkEvent(chatbot_id=link.chatbot_id, link_id=link.id, kind="error", trigger=trigger, actor=actor,
                                    error=traceback.format_exc()[-1500:], summary=f"Check failed: {type(e).__name__}"))
                 db.commit()
@@ -669,8 +675,23 @@ def check_link(link_id: int, trigger: str = "manual", actor: str = "system", aud
         db.close()
 
 
+TZ = ZoneInfo("America/Chicago")   # Lubbock
+SLOTS = (12, 15)                     # every linked page is checked at noon and 3 pm, Lubbock time
+
+
+def next_slot(t: datetime) -> datetime:
+    """The first check time strictly after t. Built from the local date, so noon stays noon across daylight saving."""
+    day = t.astimezone(TZ).date()
+    for d in (day, day + timedelta(days=1)):
+        for h in SLOTS:
+            slot = datetime.combine(d, clock(h), tzinfo=TZ)
+            if slot > t:
+                return slot
+    raise AssertionError("unreachable: tomorrow's first slot is always later")
+
+
 def _reschedule(link: SnLink) -> None:
-    link.next_run_at = now() + timedelta(hours=link.schedule_hours) if link.schedule_hours else None
+    link.next_run_at = next_slot(now())     # schedule_hours is no longer used: the times are fixed in SLOTS
 
 
 # ── background worker (separate from the website crawl queue) ─────────────────
@@ -708,7 +729,7 @@ def _worker() -> None:
 
 def due_links(db: Session) -> list[int]:
     """For each web page with a link due, the lowest link id of its group: the scheduler checks each page once."""
-    due = select(SnLink.chatbot_id, SnLink.url).where(SnLink.schedule_hours.is_not(None), SnLink.next_run_at <= now())
+    due = select(SnLink.chatbot_id, SnLink.url).where(SnLink.next_run_at <= now())
     return list(db.scalars(select(func.min(SnLink.id)).where(tuple_(SnLink.chatbot_id, SnLink.url).in_(due))
                            .group_by(SnLink.chatbot_id, SnLink.url)))
 
@@ -735,6 +756,10 @@ def start_background() -> None:
         db.commit()
         for l in db.scalars(select(SnLink).where(SnLink.status == "pending")):
             enqueue(l.id, "manual", "system")
+        nxt = next_slot(now())
+        for l in db.scalars(select(SnLink).where(or_(SnLink.next_run_at.is_(None), SnLink.next_run_at > nxt))):
+            l.next_run_at = nxt                               # links saved as "manual only" or "every week" before the fixed times
+        db.commit()
     finally:
         db.close()
     threading.Thread(target=_worker, daemon=True).start()

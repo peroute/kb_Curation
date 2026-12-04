@@ -98,7 +98,7 @@ export default function SourcesPage() {
                   <Num v={r.stats.new} c="text-blue-700" /><Num v={r.stats.changed} c="text-amber-700" /><Num v={r.stats.removed} c="text-red-600" />
                   <td className="px-4 tabular-nums text-muted">{r.stats.unchanged ?? "—"}</td>
                   <td className="px-4 tabular-nums">{r.status === "done" ? (r.stats.entries_new ?? 0) + (r.stats.entries_changed ?? 0) + (r.stats.entries_removal ?? 0) : "—"}</td>
-                  <td className="px-4">{r.status === "done" ? <Badge tone="green" dot>Done</Badge> : r.status === "failed" ? <span title={r.error ?? ""}><Badge tone="red" dot>Failed</Badge></span> : <Badge tone="blue" dot>Running</Badge>}</td>
+                  <td className="px-4">{r.status === "done" ? <Badge tone="green" dot>Done</Badge> : r.status === "failed" ? <span title={r.error ?? ""}><Badge tone="orange" dot>Failed</Badge></span> : <Badge tone="blue" dot>Running</Badge>}</td>
                 </tr>
               ))}
             </tbody>

@@ -74,10 +74,10 @@ export default function SnHowItWorksPage() {
     { t: "Link web pages", you: true, who: "You", see: ["See them in Web pages", "/servicenow/web-pages"],
       d: "Each category is linked to the TTU web pages its articles are based on.", stat: [d.links.total, "links watched"] },
     { t: "Scheduled check", who: "Automatic", d: "Each page is read again on its own schedule (set in Web pages, or checked by hand) and compared with the last time.",
-      after: <p className="ml-11 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">If a page can&apos;t be read, it shows in To do → Needs attention</p> },
+      after: <p className="ml-11 rounded-lg border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs text-orange-700">If a page can&apos;t be read, it shows in To do → Needs attention</p> },
     { t: "AI suggests a change", who: "Automatic",
       d: <>When a page changed, the AI reads what changed and suggests one of:
-        <span className="mt-2 flex flex-wrap gap-1.5"><Badge tone="amber">A change, in review</Badge><Badge tone="amber">A new article, in review</Badge><Badge tone="red">Pending retirement</Badge></span></>,
+        <span className="mt-2 flex flex-wrap gap-1.5"><Badge tone="amber">A change, in review</Badge><Badge tone="amber">A new article, in review</Badge><Badge tone="orange">Pending retirement</Badge></span></>,
       after: <p className="ml-11 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-700">Or a person writes or edits one in Knowledge base and sends it for review. It joins here.</p> },
     { t: "Review", you: true, who: "You", see: ["Happens in To do", "/servicenow"], stat: [d.waiting, "waiting now"],
       d: "Publish it or send it back to draft. For a retirement: retire it or keep it published. Nothing changes without this step." },

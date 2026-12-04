@@ -1,7 +1,7 @@
 """The knowledge base flow: ServiceNow states, flags, import grouping, review actions and releases."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -9,7 +9,7 @@ from app import docgen, servicenow as sn
 from app.diffing import word_diff
 from app.models import SnArticle, SnArticleEvent, SnCategory, SnLink, SnLinkEvent, now
 from conftest import needs_db
-from sn_helpers import CATS, T1, T2, published, rec
+from sn_helpers import CATS, T1, T2, category, published, rec
 
 
 def test_pick_versions_published_with_newer_draft():
@@ -62,11 +62,23 @@ def test_normalize_flags():
 @needs_db
 def test_new_article_draft_review_publish(env):
     s, bot, sn = env
-    a = sn.create_article(s, bot, "Pat", title="Q?", content="A.", category_id=None, flags=["internal only"], review=False)
+    a = sn.create_article(s, bot, "Pat", title="Q?", content="A.", category_id=category(s, bot), flags=["internal only"], review=False)
     assert (a.status, a.p_content, a.content, a.labels) == ("draft", "A.", None, ["Internal only"]) and not sn.in_todo(a)
     sn.send_for_review(s, a, "Pat"); assert a.status == "review" and sn.in_todo(a)
     sn.publish_article(s, a, "Pat")
     assert (a.status, a.content, a.p_content) == ("published", "A.", None) and not sn.in_todo(a)
+
+
+@needs_db
+def test_every_article_needs_a_category(env, api_client):
+    s, bot, sn = env
+    with pytest.raises(sn.SnError, match="Choose a category"):
+        sn.create_article(s, bot, "Pat", title="Q", content="A", category_id=None, flags=[], review=False)
+    a = sn.create_article(s, bot, "Pat", title="Q", content="A", category_id=category(s, bot), flags=[], review=False)
+    with pytest.raises(sn.SnError, match="Choose a category"):
+        sn.edit(s, a, "Pat", category_id=0)
+    r = api_client.post("/api/chatbots/k12/servicenow/articles", json={"title": "Q", "content": "A", "category_id": None, "flags": [], "review": True})
+    assert r.status_code == 400
 
 
 @needs_db
@@ -88,7 +100,7 @@ def test_discard(env):
     s, bot, sn = env
     a = published(s, bot, "Old."); sn.edit(s, a, "Pat", content="New."); sn.discard(s, a, "Pat")
     assert (a.content, a.p_content, a.p_stage) == ("Old.", None, None)
-    b = sn.create_article(s, bot, "Pat", title="Q", content="A", category_id=None, flags=[], review=True)
+    b = sn.create_article(s, bot, "Pat", title="Q", content="A", category_id=category(s, bot), flags=[], review=True)
     sn.discard(s, b, "Rev"); s.commit(); assert s.get(SnArticle, b.id) is None
     c = published(s, bot, None, status="draft", p_title="t", p_content="x")
     with pytest.raises(sn.SnError, match="next import"): sn.discard(s, c, "Rev")
@@ -246,7 +258,7 @@ def test_release_labels_and_contents(env):
     chg = published(s, bot, "Live text", title="chg"); sn.edit(s, chg, "Pat", content="Draft text")
     pend = published(s, bot, "R", title="pend"); sn.suggest_retire(s, pend, "Pat")
     ret = published(s, bot, "Old", title="ret", status="retired")
-    sn.create_article(s, bot, "Pat", title="new", content="N", category_id=None, flags=[], review=True)
+    sn.create_article(s, bot, "Pat", title="new", content="N", category_id=category(s, bot), flags=[], review=True)
     items = {i["title"]: i for i in sn.release_items(s, bot)}
     assert set(items) == {"pub", "chg", "pend", "ret"}
     assert items["pub"]["labels"] == ["Published", "Internal only"] and items["chg"]["content"] == "Live text"
@@ -268,8 +280,8 @@ def test_everything_export_labels_each_stage(env, api_client):
     sn.edit(s, upd, "Pat", content="New text"); sn.send_for_review(s, upd, "Pat"); sn.publish_article(s, upd, "Pat")
     published(s, bot, "L", title="later")
     published(s, bot, "Gone", title="ret", status="retired")
-    sn.create_article(s, bot, "Pat", title="d", content="D", category_id=None, flags=[], review=False)
-    sn.create_article(s, bot, "Pat", title="r", content="Rv", category_id=None, flags=[], review=True)
+    sn.create_article(s, bot, "Pat", title="d", content="D", category_id=category(s, bot), flags=[], review=False)
+    sn.create_article(s, bot, "Pat", title="r", content="Rv", category_id=category(s, bot), flags=[], review=True)
     s.commit()
     items = {i["title"]: i for i in sn.everything_items(s, bot)}
     assert set(items) == {"rel", "chg", "upd", "later", "ret", "d", "r"}
@@ -292,8 +304,9 @@ def test_everything_export_labels_each_stage(env, api_client):
 
 @needs_db
 def test_api_create_act_and_flags(env, api_client):
+    s, bot, _ = env
     c = api_client
-    a = c.post("/api/chatbots/k12/servicenow/articles", json={"title": "Q?", "content": "A.", "category_id": None, "flags": ["internal only"], "review": True}).json()
+    a = c.post("/api/chatbots/k12/servicenow/articles", json={"title": "Q?", "content": "A.", "category_id": category(s, bot), "flags": ["internal only"], "review": True}).json()
     assert (a["status"], a["flags"]) == ("review", ["Internal only"])
     assert c.get("/api/chatbots/k12/servicenow/articles?status=queue").json()["total"] == 1
     assert c.post(f"/api/servicenow/articles/{a['id']}/publish", json={}).json()["status"] == "published"
@@ -352,8 +365,11 @@ def test_detail_has_pages_release_and_word_diff(env, api_client):
     a = published(s, bot, "Fee is $40.", category_id=child.id)
     sn.publish_version(s, bot, "", "Pat")
     sn.edit(s, a, "Pat", content="Fee is $50."); s.commit()
+    s.add(SnLink(chatbot_id=bot.id, category_id=child.id, article_id=a.id, url="https://x.edu/fee")); s.commit()
     d = api_client.get(f"/api/servicenow/articles/{a.id}").json()
-    assert [p["url"] for p in d["pages"]] == ["https://x.edu/refunds"] and d["in_release"] == 1
+    # the category's page, then the page pinned to this article (the edit form lets admins change only that one)
+    assert [(p["url"], p["article_id"]) for p in d["pages"]] == [("https://x.edu/refunds", None), ("https://x.edu/fee", a.id)]
+    assert d["in_release"] == 1
     assert {"t": "+", "s": "50"} in d["word_diff"]
 
 
@@ -404,3 +420,104 @@ def test_removing_one_category_keeps_the_page_history(env, api_client, monkeypat
     assert api_client.delete(f"/api/servicenow/links/{l1_id}").status_code == 200
     s.expire_all()
     assert s.get(SnLinkEvent, ev_id).link_id == l2_id and s.get(SnArticle, a.id).p_link_id == l2_id
+
+
+def test_next_slot():
+    utc = lambda *a: datetime(*a, tzinfo=timezone.utc)
+    assert sn.next_slot(utc(2026, 12, 3, 15, 0)) == utc(2026, 12, 3, 18, 0)    # 9:00 CST -> 12:00 CST
+    assert sn.next_slot(utc(2026, 12, 3, 18, 0)) == utc(2026, 12, 3, 21, 0)    # at noon -> 15:00, never the same slot
+    assert sn.next_slot(utc(2026, 12, 3, 19, 0)) == utc(2026, 12, 3, 21, 0)    # 13:00 -> 15:00
+    assert sn.next_slot(utc(2026, 12, 3, 22, 0)) == utc(2026, 12, 4, 18, 0)    # 16:00 -> next day noon
+    assert sn.next_slot(utc(2026, 7, 1, 15, 0)) == utc(2026, 7, 1, 17, 0)      # summer: 10:00 CDT -> 12:00 CDT
+
+
+@needs_db
+def test_due_links_ignores_schedule_hours(env, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cats = s.query(SnCategory).order_by(SnCategory.id).all()
+    l1 = sn.add_link(s, bot, cats[0].id, "https://x.edu/p", "Pat"); sn.add_link(s, bot, cats[1].id, "https://x.edu/p", "Pat")
+    l3 = sn.add_link(s, bot, cats[0].id, "https://x.edu/q", "Pat")
+    for l in s.query(SnLink): l.schedule_hours, l.next_run_at = None, now() - timedelta(minutes=1)
+    s.commit()
+    assert sorted(sn.due_links(s)) == sorted([l1.id, l3.id])
+
+
+@needs_db
+def test_check_link_schedules_next_slot(env, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cat = s.query(SnCategory).order_by(SnCategory.id).first()
+    l = sn.add_link(s, bot, cat.id, "https://x.edu/p", "Pat")
+    l.schedule_hours = None
+    s.commit()
+    monkeypatch.setattr(sn, "_fetch", lambda url: {"title": "P", "text": "v1", "hash": "h1", "final": url})
+    before = now(); sn.check_link(l.id); after = now(); s.expire_all()
+    assert s.get(SnLink, l.id).next_run_at in {sn.next_slot(before), sn.next_slot(after)}
+    def down(url): raise sn.SnError("down")
+    monkeypatch.setattr(sn, "_fetch", down)
+    sn.check_link(l.id); s.expire_all()
+    got = s.get(SnLink, l.id)
+    assert got.status == "error" and got.next_run_at is not None and got.next_run_at > now()   # retried at the next slot
+
+
+@needs_db
+def test_start_background_schedules_unscheduled_links(env, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cat = s.query(SnCategory).order_by(SnCategory.id).first()
+    l = sn.add_link(s, bot, cat.id, "https://x.edu/p", "Pat")
+    l.schedule_hours, l.next_run_at, l.status = None, None, "ok"
+    s.commit()
+    monkeypatch.setattr(sn.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    sn.start_background(); s.expire_all()
+    got = s.get(SnLink, l.id).next_run_at
+    assert got is not None and got > now()
+
+
+@needs_db
+def test_unexpected_failure_still_schedules_next_slot(env, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cat = s.query(SnCategory).order_by(SnCategory.id).first()
+    l = sn.add_link(s, bot, cat.id, "https://x.edu/p", "Pat")
+    l.next_run_at = now() - timedelta(minutes=1)
+    s.commit()
+    def broken(url): raise ValueError("bad page")             # not an HTTP or SnError: lands in the catch-all
+    monkeypatch.setattr(sn, "_fetch", broken)
+    sn.check_link(l.id); s.expire_all()
+    got = s.get(SnLink, l.id)
+    assert got.status == "error" and got.next_run_at > now()   # not re-run every minute by the scheduler
+
+
+@needs_db
+def test_start_background_moves_old_intervals_onto_fixed_times(env, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cat = s.query(SnCategory).order_by(SnCategory.id).first()
+    l = sn.add_link(s, bot, cat.id, "https://x.edu/p", "Pat")
+    l.schedule_hours, l.next_run_at, l.status = 168, now() + timedelta(days=7), "ok"   # an old "every week" link
+    s.commit()
+    monkeypatch.setattr(sn.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda self: None})())
+    sn.start_background(); s.expire_all()
+    assert s.get(SnLink, l.id).next_run_at <= sn.next_slot(now())
+
+
+@needs_db
+def test_links_carry_last_change(env, api_client, monkeypatch):
+    s, bot, sn = env
+    sn.import_kb(s, bot, {"categories": CATS, "articles": []}, "import")
+    monkeypatch.setattr(sn, "enqueue", lambda *a, **k: True)
+    cats = s.query(SnCategory).order_by(SnCategory.id).all()
+    l1 = sn.add_link(s, bot, cats[0].id, "https://x.edu/p", "Pat"); l2 = sn.add_link(s, bot, cats[0].id, "https://x.edu/q", "Pat")
+    ev = lambda kind, a=0, r=0: SnLinkEvent(chatbot_id=bot.id, link_id=l1.id, kind=kind, added=a, removed=r)
+    old, new, err = ev("changed", 1, 1), ev("changed", 3, 1), ev("error")      # the error is newest but is not a change
+    s.add(old); s.flush(); s.add(new); s.flush(); s.add(err); s.commit()
+    got = {l["id"]: l["last_change"] for l in api_client.get("/api/chatbots/k12/servicenow/links").json()}
+    assert got[l1.id] == {"id": new.id, "added": 3, "removed": 1}
+    assert got[l2.id] is None
