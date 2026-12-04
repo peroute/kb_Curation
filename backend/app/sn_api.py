@@ -279,7 +279,9 @@ def articles(status: str = "queue", category: int | None = None, sub: bool = Tru
     want = set(sn.descendants(db, category) if sub else [category]) if category else None
     ql = (q or "").lower().strip()
     out, total = [], 0
-    which = sn.todo_clause() if status == "queue" else SnArticle.status.in_(status.split(","))
+    sts = status.split(",")
+    # a published article with an edit in draft or review shows under Published and under its edit's stage
+    which = sn.todo_clause() if status == "queue" else SnArticle.status.in_(sts) | ((SnArticle.status == "published") & SnArticle.p_stage.in_(sts))
     rows = db.scalars(select(SnArticle).where(SnArticle.chatbot_id == bot.id, which, article_in(mine)).order_by(SnArticle.id)).all()
     rows = sorted(rows, key=lambda a: ((cats[shown(a)["category_id"]].position if shown(a)["category_id"] in cats else 99999), a.number or "~", a.id))
     for a in rows:
@@ -305,6 +307,10 @@ def review_summary(bot: Chatbot = Depends(get_bot), mine: set[int] | None = Depe
                    db: Session = Depends(get_db)):
     st = dict(db.execute(select(SnArticle.status, func.count()).where(SnArticle.chatbot_id == bot.id, article_in(mine))
                          .group_by(SnArticle.status)).all())
+    for stage, n in db.execute(select(SnArticle.p_stage, func.count()).where(SnArticle.chatbot_id == bot.id, article_in(mine),
+                                                                              SnArticle.status == "published", SnArticle.p_stage.is_not(None))
+                               .group_by(SnArticle.p_stage)).all():
+        st[stage] = st.get(stage, 0) + n                  # counted in its edit's tab too, as the articles list shows it
     flags: dict[str, int] = {}
     kinds: dict[str, int] = {}
     for a in db.scalars(select(SnArticle).where(SnArticle.chatbot_id == bot.id, article_in(mine))):

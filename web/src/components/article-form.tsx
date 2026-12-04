@@ -59,14 +59,20 @@ export function ArticleForm({ bot, article, category, from }: { bot: string; art
       router.push(`/${bot}/servicenow/article/${a.id}${keep}`);
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(null); }
   };
+  // send only what changed: ticking a flag on a published article must not open a draft change
+  const body: Record<string, unknown> = {};
+  if (f.title !== start.title) body.title = f.title;
+  if (f.content !== start.content) body.content = f.content;
+  if (f.category_id !== start.category_id) body.category_id = f.category_id ? Number(f.category_id) : null;
+  if (f.flags.join("\n") !== start.flags.join("\n")) body.flags = f.flags;
+  // the same rules saveLinks follows: a filled-in new or changed address, or a saved page taken away
+  const linksChanged = admin && (pages.some((p) => p.url.trim() && (!p.id || p.url !== p.saved))
+    || own.some((o) => !pages.some((p) => p.id === o.id && p.url.trim())));
+  const changed = Object.keys(body).length > 0 || linksChanged;
+  // with no edits, "send" still has work when a saved draft is waiting to go to review
+  const draftWaiting = article?.status === "draft" || article?.p_stage === "draft";
   const save = async (send: boolean) => {
     if (!article) return;
-    // send only what changed: ticking a flag on a published article must not open a draft change
-    const body: Record<string, unknown> = {};
-    if (f.title !== start.title) body.title = f.title;
-    if (f.content !== start.content) body.content = f.content;
-    if (f.category_id !== start.category_id) body.category_id = f.category_id ? Number(f.category_id) : null;
-    if (f.flags.join("\n") !== start.flags.join("\n")) body.flags = f.flags;
     setBusy(send ? "send" : "save");
     try {
       let a = Object.keys(body).length ? await api<SnArticleDetail>(`/api/servicenow/articles/${article.id}`, { method: "PATCH", body }) : article;
@@ -131,8 +137,10 @@ export function ArticleForm({ bot, article, category, from }: { bot: string; art
         <div className="flex justify-end gap-2 border-t border-line pt-4">
           <Link href={back}><Button>Cancel</Button></Link>
           {article ? <>
-            <Button variant={canSend ? "secondary" : "primary"} busy={busy === "save"} disabled={!f.category_id} onClick={() => save(false)}>Save</Button>
-            {canSend && <Button variant="primary" busy={busy === "send"} disabled={!f.category_id} onClick={() => save(true)}>Save and send for review</Button>}
+            <Button variant={canSend ? "secondary" : "primary"} busy={busy === "save"} disabled={!f.category_id || !changed}
+              title={changed ? undefined : "Nothing has changed yet"} onClick={() => save(false)}>Save</Button>
+            {canSend && <Button variant="primary" busy={busy === "send"} disabled={!f.category_id || !(changed || draftWaiting)}
+              title={changed || draftWaiting ? undefined : "Nothing has changed yet"} onClick={() => save(true)}>Save and send for review</Button>}
           </> : <>
             <Button busy={busy === "draft"} disabled={!f.category_id} onClick={() => create(false)}>Save as draft</Button>
             <Button variant="primary" busy={busy === "review"} disabled={!f.category_id} onClick={() => create(true)}>Send for review</Button>

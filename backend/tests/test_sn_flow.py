@@ -303,6 +303,24 @@ def test_everything_export_labels_each_stage(env, api_client):
 # ── API ─────────────────────────────────────────────────────────────────────
 
 @needs_db
+def test_kb_tabs_show_a_pending_edit_under_its_stage_too(env, api_client):
+    """A published article stays under Published (its old text is live) and also shows where its edit is."""
+    s, bot, sn = env
+    a = published(s, bot, "Old.")
+    sn.edit(s, a, "Pat", content="New.")
+    sn.send_for_review(s, a, "Pat")
+    s.commit()
+    tab = lambda st: [x["id"] for x in api_client.get(f"/api/chatbots/k12/servicenow/articles?status={st}").json()["articles"]]
+    count = lambda: api_client.get("/api/chatbots/k12/servicenow/review-summary").json()["status"]
+    assert (tab("published"), tab("review"), tab("draft")) == ([a.id], [a.id], [])
+    assert (count()["published"], count()["review"], count()["draft"]) == (1, 1, 0)
+    sn.send_back(s, a, "Rev")
+    s.commit()
+    assert (tab("published"), tab("review"), tab("draft")) == ([a.id], [], [a.id])
+    assert (count()["published"], count()["review"], count()["draft"]) == (1, 0, 1)
+
+
+@needs_db
 def test_api_create_act_and_flags(env, api_client):
     s, bot, _ = env
     c = api_client
