@@ -184,7 +184,7 @@ function Body({ d, bot }: { d: SnInsights; bot: string }) {
 
         {rel ? (
           <Section title="Releases" sub="What the chatbot reads"
-            action={<Link href={`/${bot}/servicenow/publish`} className="shrink-0 text-xs font-medium text-ink underline">Release</Link>}>
+            action={<Link href={`/${bot}/chatbot/publish`} className="shrink-0 text-xs font-medium text-ink underline">Publish</Link>}>
             {rel.latest ? (
               <p className="text-[13px]">Version <b>{rel.latest.number}</b>, released {ago(rel.latest.days)} by {rel.latest.by}.</p>
             ) : <p className="text-[13px]">No release yet.</p>}

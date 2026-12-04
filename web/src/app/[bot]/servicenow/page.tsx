@@ -2,14 +2,13 @@
 import { CheckCircle2, ChevronRight, Library, Search } from "lucide-react";
 import Link from "next/link";
 import { Suspense, useState } from "react";
-import { useApi, type Change } from "@/lib/api";
+import { useApi } from "@/lib/api";
 import { KIND_LABEL, type SnArticle, type SnKind, type SnLink, type SnOverview } from "@/lib/sn";
 import { useBot } from "@/components/shell";
 import { Badge, Button, Card, Empty, ErrorNote, inputCls, Loading, Page, PageHeader, type Tone } from "@/components/ui";
 import { cn, shortUrl } from "@/lib/utils";
 import { useHere, useUrlState } from "@/lib/url-state";
 
-type Draft = { base_version: number | null; next_version: number; changes: Change[] };
 const DAY = 24 * 3600 * 1000;
 
 export default function SnTodoPage() {
@@ -26,10 +25,9 @@ function Inner() {
   const o = useApi<SnOverview>(`/api/chatbots/${bot}/servicenow/overview`, 15000);
   const queue = useApi<{ total: number; articles: SnArticle[] }>(`/api/chatbots/${bot}/servicenow/articles?status=queue&limit=500`, 15000);
   const releases = o.data?.releases;   // admins only
-  const draft = useApi<Draft>(releases ? `/api/chatbots/${bot}/servicenow/draft` : null, 15000);
   const links = useApi<SnLink[]>(`/api/chatbots/${bot}/servicenow/links`, 15000);
-  const error = o.error || queue.error || draft.error || links.error;
-  const ready = o.data && queue.data && (draft.data || !releases) && links.data;
+  const error = o.error || queue.error || links.error;
+  const ready = o.data && queue.data && links.data;
 
   const all = queue.data?.articles ?? [];
   const kind = (a: SnArticle): SnKind => a.kind ?? "import";
@@ -43,7 +41,6 @@ function Inner() {
   const retire = rows.filter((a) => a.status === "pending_retirement");
   const broken = [...new Map((links.data ?? []).filter((l) => l.status === "error").map((l) => [l.url, l])).values()];
   const checked = new Set((links.data ?? []).filter((l) => l.last_checked_at && now - new Date(l.last_checked_at).getTime() < DAY).map((l) => l.url)).size;
-  const changes = draft.data?.changes ?? [];
   const last = o.data?.published;
   const open = (a: SnArticle) => `/${bot}/servicenow/article/${a.id}?${here}`;
 
@@ -55,16 +52,9 @@ function Inner() {
         <Card><Empty icon={<Library className="size-5" />} title="Nothing imported yet">The ServiceNow import runs on the server. Ask the person who manages it.</Empty></Card>
       ) : (
         <>
-          {changes.length > 0 && (
-            <div className="mb-6 flex items-center gap-4 rounded-2xl bg-ink px-5 py-4 text-white">
-              <span className="size-2 shrink-0 rounded-full bg-emerald-400" />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">{draft.data!.base_version ? `${changes.length} ${changes.length === 1 ? "change" : "changes"} since version ${draft.data!.base_version}` : "Ready for the first release"}</p>
-                <p className="truncate text-xs text-neutral-400">“{changes[0].title}”{changes.length > 1 && ` and ${changes.length - 1} more`}</p>
-              </div>
-              <Link href={`/${bot}/servicenow/publish`}><Button>Release version {draft.data!.next_version} →</Button></Link>
-            </div>
-          )}
+          <p className="mb-4 text-xs text-muted">
+            {checked} web {checked === 1 ? "page" : "pages"} checked in the last 24 hours{releases && <> · Last release: {last ? `version ${last.number} (${new Date(last.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })})` : "none yet"}</>}
+          </p>
 
           {all.length > 0 && (
             <div className="mb-3 flex items-center gap-2">
@@ -109,10 +99,6 @@ function Inner() {
               <Link href={`/${bot}/servicenow/web-pages`}><Button>Fix</Button></Link>
             </div>
           )} />
-
-          <p className="mt-6 text-xs text-muted">
-            {checked} web {checked === 1 ? "page" : "pages"} checked in the last 24 hours{releases && <> · Last release: {last ? `version ${last.number} (${new Date(last.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })})` : "none yet"}</>}
-          </p>
         </>
       )}
     </Page>

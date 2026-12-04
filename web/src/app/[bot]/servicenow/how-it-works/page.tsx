@@ -81,7 +81,7 @@ export default function SnHowItWorksPage() {
       after: <p className="ml-11 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-700">Or a person writes or edits one in Knowledge base and sends it for review. It joins here.</p> },
     { t: "Review", you: true, who: "You", see: ["Happens in To do", "/servicenow"], stat: [d.waiting, "waiting now"],
       d: "Publish it or send it back to draft. For a retirement: retire it or keep it published. Nothing changes without this step." },
-    { t: "Release", you: true, who: "You", see: ["Happens in Release", "/servicenow/publish"],
+    { t: "Release", you: true, who: "You", see: ["Happens in Chatbot → Publish", "/chatbot/publish"],
       stat: d.published ? [`v${d.published.number}`, `since ${day(d.published.created_at)}`] : ["—", "none yet"],
       d: "Saves a numbered version of the whole knowledge base, every article labeled with its state and flags. A published article reaches the chatbot only in the next release; until then it is \"Published, not released yet\"." },
     { t: "Chatbot answers", who: "Automatic",

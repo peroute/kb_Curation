@@ -1,3 +1,4 @@
+// Replaced by Chatbot → Publish (/chatbot/publish). The "_" folder keeps Next.js from routing it. Kept for reference; not called.
 "use client";
 import { AlertTriangle, CheckCircle2, Rocket } from "lucide-react";
 import Link from "next/link";

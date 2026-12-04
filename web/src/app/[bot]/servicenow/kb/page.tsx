@@ -59,7 +59,7 @@ function Inner() {
               </>
             ) : <p className="px-2.5 py-1.5 text-muted">No release yet</p>}
             <a href={`${exp("json")}&scope=everything`} title="Every article right now, labelled Draft, In review, Published, not released yet, Released in vN, Pending retirement or Retired" className="block rounded-lg px-2.5 py-1.5 hover:bg-neutral-100">Download everything right now (JSON)</a>
-            <Link href={`/${bot}/servicenow/publish`} className="block rounded-lg px-2.5 py-1.5 hover:bg-neutral-100">Past releases</Link>
+            <Link href={`/${bot}/chatbot/publish`} className="block rounded-lg px-2.5 py-1.5 hover:bg-neutral-100">Past releases</Link>
           </div>
         </details>}
       </div>
