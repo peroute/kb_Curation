@@ -1,5 +1,5 @@
 "use client";
-import { BookOpenCheck, Check, ChevronDown, ChevronsUpDown, GitCompareArrows, Globe, History, Info, ListChecks, LogOut, Plus, Settings, UserRound, Users } from "lucide-react";
+import { BookOpenCheck, ChartColumn, Check, ChevronDown, ChevronsUpDown, GitCompareArrows, Globe, History, Info, ListChecks, LogOut, Plus, Settings, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -34,6 +34,7 @@ const NAV: { group?: string; items: { href: string; label: string; icon: typeof 
     { href: "/servicenow/web-pages", label: "Web pages", icon: Globe },
     { href: "/servicenow/changes", label: "Page changes", icon: GitCompareArrows },
     { href: "/history", label: "History", icon: History },
+    { href: "/servicenow/insights", label: "Insights", icon: ChartColumn },
   ] },
 ];
 

@@ -72,3 +72,23 @@ export const KIND_LABEL: Record<SnKind, { label: string; tone: "blue" | "amber" 
   written: { label: "Written here", tone: "violet" },
   edit: { label: "Edit", tone: "amber" },
 };
+
+/** GET /api/chatbots/{key}/servicenow/insights (see backend/app/insights.py). */
+export type SnInsights = {
+  generated_at: string; weeks: number; since: string;
+  articles: Record<SnState, number>; total: number; live: number; internal: number;
+  stale: { days: number; count: number; oldest: { id: number; title: string; days: number }[] };
+  todo: { total: number; kinds: Partial<Record<SnKind, number>>; ages: { label: string; count: number }[];
+          oldest: { id: number; title: string; days: number; kind: SnKind }[] };
+  decisions: { total: number; by_week: { week: string; published: number; sent_back: number; retired: number }[];
+               people: { name: string; count: number }[] };
+  ai: { suggested: number; accepted: number; rejected: number; waiting: number; accept_rate: number | null; median_hours: number | null };
+  pages: { total: number; ok: number; error: number; pending: number; checks: { changed: number; reviewed: number; error: number };
+           last_checked: string | null; broken: { id: number; url: string; title: string; status: SnLinkStatus; error: string | null; failures: number }[] };
+  coverage: { live: number; covered: number; gaps: { category_id: number; category: string; articles: number }[] };
+  releases: null | {
+    latest: { number: number; at: string; by: string; days: number } | null; unreleased: number;
+    unreleased_counts: { added?: number; modified?: number; removed?: number };
+    recent: { number: number; at: string; by: string; note: string; stats: { added?: number; modified?: number; removed?: number; total?: number } }[];
+  };
+};
