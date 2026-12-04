@@ -1,5 +1,5 @@
 "use client";
-import { Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api, useApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -27,6 +27,19 @@ function Access({ bots, cats, value, onChange }: { bots: Bot[]; cats: Cat[]; val
     }
     onChange({ ...value, cat_ids: ids });
   };
+  // Parents start collapsed, except those holding a ticked subcategory, so nothing ticked is hidden
+  const [open, setOpen] = useState<Set<number>>(() => {
+    const s = new Set<number>();
+    for (const id of value.cat_ids)
+      for (let p = cats.find((x) => x.id === id)?.parent_id; p != null; p = cats.find((x) => x.id === p)?.parent_id) s.add(p);
+    return s;
+  });
+  const hasKids = new Set(cats.map((c) => c.parent_id));
+  const hidden = (c: Cat): boolean => {
+    const p = cats.find((x) => x.id === c.parent_id);
+    return !!p && (!open.has(p.id) || hidden(p));
+  };
+  const flip = (id: number) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   return (
     <div className="space-y-3">
       {bots.map((b) => {
@@ -39,14 +52,23 @@ function Access({ bots, cats, value, onChange }: { bots: Bot[]; cats: Cat[]; val
               Whole knowledge base
             </label>
             <div className="scroll-thin max-h-48 overflow-y-auto">
-              {cats.filter((c) => c.chatbot_id === b.id).map((c) => {
+              {cats.filter((c) => c.chatbot_id === b.id && !hidden(c)).map((c) => {
                 const included = whole || parentTicked(c);   // shown ticked and locked: access comes from above
+                const name = c.path.split(" > ").pop();
                 return (
-                  <label key={c.id} className={cn("flex items-center gap-1.5 py-0.5 text-[13px]", included && "text-muted")} style={{ paddingLeft: 16 + c.depth * 16 }}>
-                    <input type="checkbox" checked={included || value.cat_ids.includes(c.id)} disabled={included}
-                      onChange={(e) => tick(c, e.target.checked)} />
-                    {c.path.split(" > ").pop()}
-                  </label>
+                  <div key={c.id} className="flex items-center gap-1 py-0.5 text-[13px]" style={{ paddingLeft: c.depth * 16 }}>
+                    {hasKids.has(c.id) ? (
+                      <button type="button" aria-expanded={open.has(c.id)} aria-label={`${open.has(c.id) ? "Collapse" : "Expand"} ${name}`} onClick={() => flip(c.id)}
+                        className="shrink-0 rounded p-0.5 text-neutral-500 hover:bg-neutral-100 hover:text-ink">
+                        <ChevronRight className={cn("size-3.5 transition-transform", open.has(c.id) && "rotate-90")} />
+                      </button>
+                    ) : <span className="w-[18px] shrink-0" />}
+                    <label className={cn("flex items-center gap-1.5", included && "text-muted")}>
+                      <input type="checkbox" checked={included || value.cat_ids.includes(c.id)} disabled={included}
+                        onChange={(e) => tick(c, e.target.checked)} />
+                      {name}
+                    </label>
+                  </div>
                 );
               })}
             </div>
