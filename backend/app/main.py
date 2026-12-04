@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from . import categorize, docgen, gdocs, pipeline, publish, review, scope, servicenow, sn_api
+from . import categorize, cb_api, chatbot_kb, docgen, gdocs, pipeline, publish, review, scope, servicenow, sn_api
 from .config import DATA_DIR, EXTRA_ORIGINS, OPENAI_API_KEY, WEB_ORIGIN
 from .crawler import canon
 from .db import Base, SessionLocal, engine, get_db
@@ -113,6 +113,7 @@ DUMMY_HASH = hash_password(secrets.token_hex(8))
 api = APIRouter(dependencies=[Depends(current_user)])
 app.include_router(sn_api.router)   # ServiceNow: locked the same way inside sn_api
 app.include_router(sn_api.public)   # ServiceNow: image files and the token-guarded import
+app.include_router(cb_api.router)   # Chatbot KB: the chatbot's own knowledge base, fed by published articles
 
 
 class LoginIn(BaseModel):
@@ -244,7 +245,8 @@ def chatbots(user: User = Depends(current_user), db: Session = Depends(get_db)):
         waiting = db.scalar(select(func.count()).select_from(Entry).where(Entry.chatbot_id == b.id, Entry.status.in_(QUEUE)))
         sn_waiting = db.scalar(select(func.count()).select_from(SnArticle).where(SnArticle.chatbot_id == b.id, servicenow.todo_clause(),
                                                                                   article_in(cats)))
-        out.append({"id": b.id, "key": b.key, "name": b.name, "description": b.description, "waiting": waiting, "sn_waiting": sn_waiting})
+        out.append({"id": b.id, "key": b.key, "name": b.name, "description": b.description, "waiting": waiting, "sn_waiting": sn_waiting,
+                    "cb_waiting": chatbot_kb.waiting(db, b.id) if cats is None else 0})
     return out
 
 
