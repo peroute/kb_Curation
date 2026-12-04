@@ -186,10 +186,10 @@ function Body({ d, bot }: { d: SnInsights; bot: string }) {
           <Section title="Releases" sub="What the chatbot reads"
             action={<Link href={`/${bot}/chatbot/publish`} className="shrink-0 text-xs font-medium text-ink underline">Publish</Link>}>
             {rel.latest ? (
-              <p className="text-[13px]">Version <b>{rel.latest.number}</b>, released {ago(rel.latest.days)} by {rel.latest.by}.</p>
-            ) : <p className="text-[13px]">No release yet.</p>}
+              <p className="text-[13px]">Chatbot KB version <b>{rel.latest.number}</b>, published {ago(rel.latest.days)} by {rel.latest.by}.</p>
+            ) : <p className="text-[13px]">Nothing published yet.</p>}
             <p className={`mt-1 text-xs ${rel.unreleased ? "text-orange-700" : "text-muted"}`}>
-              {rel.unreleased ? `${plural(rel.unreleased, "published change")} not released yet` : "Everything published is released"}
+              {rel.unreleased ? `${plural(rel.unreleased, "approved change")} not published yet` : "Everything approved is published"}
             </p>
             {rel.recent.length > 0 && (
               <ul className="mt-4 space-y-1.5 border-t border-line pt-3 text-[13px]">{rel.recent.map((v) => (

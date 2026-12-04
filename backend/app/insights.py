@@ -9,8 +9,8 @@ from statistics import median
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import servicenow as sn
-from .models import Chatbot, SnArticle, SnArticleEvent, SnCategory, SnLink, SnLinkEvent, SnVersion, now
+from . import chatbot_kb as cb, servicenow as sn
+from .models import CbVersion, Chatbot, SnArticle, SnArticleEvent, SnCategory, SnLink, SnLinkEvent, now
 from .users import article_in, fits
 
 LIVE = ("published", "pending_retirement")              # what students can see today
@@ -144,9 +144,9 @@ def insights(db: Session, bot: Chatbot, cats: set[int] | None, weeks: int = 12, 
         "releases": None,
     }
     if releases:                                         # releases are for admins only, as elsewhere in the app
-        last = sn.latest(db, bot)
-        d = sn.draft(db, bot)
-        rows = db.scalars(select(SnVersion).where(SnVersion.chatbot_id == bot.id).order_by(SnVersion.number.desc()).limit(6)).all()
+        last = cb.latest(db, bot)                        # Chatbot → Publish versions; ServiceNow releases are no longer made
+        d = cb.draft(db, bot)
+        rows = db.scalars(select(CbVersion).where(CbVersion.chatbot_id == bot.id).order_by(CbVersion.number.desc()).limit(6)).all()
         out["releases"] = {
             "latest": {"number": last.number, "at": last.created_at, "by": last.created_by, "days": (t - last.created_at).days} if last else None,
             "unreleased": len(d["changes"]), "unreleased_counts": d["counts"],

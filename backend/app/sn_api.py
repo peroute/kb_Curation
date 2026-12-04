@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from . import docgen, insights as insights_mod, servicenow as sn, sn_ai
+from . import chatbot_kb, docgen, insights as insights_mod, servicenow as sn, sn_ai
 from .config import DATA_DIR, PUBLIC_API_BASE, SN_IMPORT_TOKEN, SN_MODEL
 from .db import get_db
 from .diffing import line_diff, word_diff
@@ -91,7 +91,7 @@ def overview(bot: Chatbot = Depends(get_bot), cats: set[int] | None = Depends(bo
     imp = db.scalar(select(Activity).where(Activity.chatbot_id == bot.id, Activity.area == "servicenow", Activity.action == "import")
                     .order_by(Activity.id.desc()).limit(1))
     releases = bool(user.is_admin)                     # releases are for admins only
-    v = sn.latest(db, bot) if releases else None
+    v = chatbot_kb.latest(db, bot) if releases else None   # the last Chatbot → Publish version (same fields as SnVersion)
     d = sn.draft(db, bot) if releases else {"counts": {}, "changes": []}
     recent = db.execute(select(SnLinkEvent, SnLink).join(SnLink, SnLink.id == SnLinkEvent.link_id)
                         .where(SnLinkEvent.chatbot_id == bot.id, SnLinkEvent.kind != "baseline")

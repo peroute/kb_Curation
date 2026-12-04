@@ -72,7 +72,37 @@ def test_insights_numbers(kb) -> None:
     # Finance has a web page; Housing's published article is the gap
     assert d["coverage"]["live"] == 4 and d["coverage"]["covered"] == 3
     assert d["coverage"]["gaps"] == [{"category_id": kb["hou"].id, "category": "Housing", "articles": 1}]
-    assert d["releases"]["latest"] is None and d["releases"]["unreleased"] > 0
+    assert d["releases"]["latest"] is None and d["releases"]["unreleased"] == 0   # the chatbot KB is empty
+
+
+def test_releases_are_chatbot_kb_versions(kb, env) -> None:
+    """Insights and the To do line show Chatbot → Publish versions; old ServiceNow releases are ignored."""
+    from fastapi.testclient import TestClient
+
+    from app import chatbot_kb as cb
+    from app.db import get_db
+    from app.insights import insights
+    from app.main import app
+    from app.models import CbEntry, SnVersion, User
+    from app.users import current_user
+
+    s, bot = kb["s"], kb["bot"]
+    s.add_all([SnVersion(chatbot_id=bot.id, number=7, created_by="Old"), CbEntry(chatbot_id=bot.id, status="live", title="Fees", content="Pay by May.")])
+    s.commit()
+    rel = insights(s, bot, None, weeks=4, releases=True)["releases"]
+    assert rel["latest"] is None and rel["unreleased"] == 1 and rel["recent"] == []
+
+    cb.publish_version(s, bot, "first", "Pat")
+    rel = insights(s, bot, None, weeks=4, releases=True)["releases"]
+    assert rel["latest"]["number"] == 1 and rel["latest"]["by"] == "Pat" and rel["unreleased"] == 0
+    assert [v["number"] for v in rel["recent"]] == [1]
+
+    app.dependency_overrides[get_db] = lambda: env[0]
+    app.dependency_overrides[current_user] = lambda: User(id=1, name="Pat", password_hash="x", is_admin=True, kb_ids=[], cat_ids=[])
+    try:
+        assert TestClient(app).get("/api/chatbots/k12/servicenow/overview").json()["published"]["number"] == 1
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_insights_respect_category_access(kb) -> None:
