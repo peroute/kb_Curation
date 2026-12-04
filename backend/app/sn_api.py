@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from . import docgen, servicenow as sn, sn_ai
+from . import docgen, insights as insights_mod, servicenow as sn, sn_ai
 from .config import DATA_DIR, PUBLIC_API_BASE, SN_IMPORT_TOKEN, SN_MODEL
 from .db import get_db
 from .diffing import line_diff, word_diff
@@ -108,6 +108,13 @@ def overview(bot: Chatbot = Depends(get_bot), cats: set[int] | None = Depends(bo
         "published": version_dict(v) if v else None, "unpublished": d["counts"], "unpublished_total": len(d["changes"]),
         "recent": [event_dict(e, l, every) for e, l in recent], "ai": sn_ai.enabled(), "model": SN_MODEL,
     }
+
+
+@router.get("/api/chatbots/{key}/servicenow/insights")
+def insights(weeks: int = 12, bot: Chatbot = Depends(get_bot), cats: set[int] | None = Depends(bot_cats),
+             user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The Insights page: knowledge base health, review pace, web pages and AI suggestions (scoped like everything else)."""
+    return insights_mod.insights(db, bot, cats, weeks=min(max(weeks, 4), 52), releases=bool(user.is_admin))
 
 
 # ── categories and links ──────────────────────────────────────────────────────
